@@ -26,6 +26,7 @@ None found → the project has no guidelines. Say so, continue with the library 
 | Facts | `.sources/` (`DATA_MODEL`, `API_ENDPOINTS`, `AGENTS`) | `SOURCES/` (`BRIEFING`, `DATA_MODEL`, `API_SURFACE`) |
 | Prohibitions | `.constraints/README.md` | inside `DECISIONS/` |
 | Orders | `.orders/` (`ORD-####`) | — |
+| Gear and shift records (one JSON file each, the engine of each role; `library/team/ORCHESTRATION.md §23`) | `.plan/GEARS/` | `PLAN/GEARS/` |
 | Changelog | `.changelog/` | `SOURCES/CHANGELOG.md` |
 | Team role specs | `.team/` (`TEAM`, `PO`, `DV`, `QA`, `DA`) | `TEAM/` |
 | Frontend documentation | `.ux/` (index `.ux/README.md`, brief `.ux/BRIEF.md`; scaffolded by `/regency:ux-init`) | — |
