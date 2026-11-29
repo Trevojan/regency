@@ -477,3 +477,257 @@ the queue.
 | **Delivered** | All of the step's tasks completed. Not yet closed |
 | **Closed** | Delivered and with the gate approved |
 | **Completed** | Module with all steps closed. Goes to production |
+## 23. Gears: which engine runs each role
+
+> Norm: EMS-002/ORD-0003. This section is the one definition of gears. Every other file points here
+> with the literal `library/team/ORCHESTRATION.md §23` and restates none of it.
+
+§21 decides which roles are agents. This section decides which engine runs each role and the
+coordination, how that changes, what is recorded, and what the receiving engine loads.
+
+| Term | Definition (EMS-002/ORD-0003) |
+|---|---|
+| **Gear** | the engine assignment of the four roles and of the coordination at one moment, recorded with its time and its reason |
+| **Shift** | the Regent’s declaration that moves one or more roles, or the coordination, to another engine; the receiving engine owns every later stage of those roles until the next shift |
+
+The engines are Codex, Claude and the human. The roles are PO, DV, QA and DA (§10), and the
+coordination is that of §12. A stage boundary is the moment between one stage's stored return and
+the dispatch of the next stage (`skills/team/SKILL.md` Step 3).
+
+### 23.1 Who shifts, and how a shift is undone
+
+- Only the Regent shifts. The coordination never shifts on its own, including when an engine fails or reports spent capacity.
+- A gear assigns each of PO, DV, QA, DA and the coordination to exactly one of Codex, Claude or the human at a time.
+- A shift takes effect at the next stage boundary. A stage already dispatched finishes on the engine that holds it, unless that engine stops (23.2). From then on, the receiving engine owns every later stage of the shifted roles until the next shift.
+- A shift is undone only by a later shift. An earlier gear record or shift record is never edited (TEAM §7.9).
+
+### 23.2 A stage the engine could not finish
+
+What counts as a stop is a closed list of events:
+
+- (i) the engine reports its capacity or quota spent during the stage;
+- (ii) the dispatch call returns an error, or times out with no return;
+- (iii) the stage's session ends and its output has no terminal-state line (`library/team/references/packets.md` §1);
+- (iv) the Regent declares the stage stopped.
+
+A return that carries any terminal state is not a stop.
+
+- When a stop occurs, the stage stops.
+- Whatever output exists, even if it is empty, is stored as it is, with its SHA-256, and marked partial.
+- The pass waits for the Regent's decision. The Regent may shift, or may re-dispatch the stage on the same engine.
+  - A re-dispatch is not a shift. It leaves the gear unchanged.
+  - It is recorded as a Regent decision in the decisions register the pass uses (`skills/team/SKILL.md`, "Sources"), not as a gear record or a shift record.
+  - Until the Regent decides, the stage stays `blocked`, with the engine that the gear in force names.
+- In either case, the engine the Regent names runs the stage again as a fresh stage (§6).
+- The partial return is kept for the Regent and is not an input to the new run.
+
+### 23.3 What the receiving engine loads
+
+At every stage boundary, the engine that runs the next stage loads that stage's row, and the
+engine of the coordination loads the last row. There is one row for each stage of
+`skills/team/SKILL.md` Step 3 and one for the coordination; the stage is named at the start of
+cell 1. Each cell holds a value or n/a — <reason>.
+
+| 1 Role spec | 2 Pass declaration | 3 Gear records in force | 4 Packets and stored returns | 5 Open returns | 6 Open escalations | 7 Regent's decisions | 8 Withholdings |
+|---|---|---|---|---|---|---|---|
+| **Frame** · PO: the project copy first (`library/layouts.md` §3), else `library/team/PO.md` | the stored Pass Declaration of the pass | the records its `engines` line cites (23.4) | the Frame packet, and every stored Frame and Challenge return of the unit, each with its SHA-256 | the open returns routed to PO | the open escalations of the unit (TEAM §7.8) | every Regent decision the pass cites, from its decisions register | DV's implementation reasoning; the diff (`library/team/references/packets.md` §2, row PO) |
+| **Challenge** · QA: the project copy first (`library/layouts.md` §3), else `library/team/QA.md` | the stored Pass Declaration of the pass | the records its `engines` line cites (23.4) | the Challenge packet, and the stored Frame return it challenges, each with its SHA-256 | the open returns routed to QA | the open escalations of the unit (TEAM §7.8) | every Regent decision the pass cites, from its decisions register | DV's reasoning in any form (`library/team/references/packets.md` §2, row QA) |
+| **Shape** · DA: the project copy first (`library/layouts.md` §3), else `library/team/DA.md` | the stored Pass Declaration of the pass | the records its `engines` line cites (23.4) | the Shape packet, and the stored Frame return, each with its SHA-256 | the open returns routed to DA | the open escalations of the unit (TEAM §7.8) | every Regent decision the pass cites, from its decisions register | the hoped-for answer, the PO's expected value, any figure offered as what the result should be (`library/team/references/packets.md` §2, row DA) |
+| **Build** · DV: the project copy first (`library/layouts.md` §3), else `library/team/DV.md` | the stored Pass Declaration of the pass | the records its `engines` line cites (23.4) | the Build packet, the stored Frame, Challenge and Shape returns it names and, on a return, the gate log or the bug report as stored, each with its SHA-256 | the open returns routed to DV | the open escalations of the unit (TEAM §7.8) | every Regent decision the pass cites, from its decisions register | the PO's priority debate: backlog deliberation, gate discussion (`library/team/references/packets.md` §2, row DV) |
+| **Gate** · n/a — machine stage; the gate runs on the engine that the gear in force gives the coordination | the stored Pass Declaration of the pass | the records its `engines` line cites (23.4) | the stored Build return, with its SHA-256, and the change it describes | n/a — no return is routed to the gate; a red gate sends one to DV (`skills/team/SKILL.md` Step 6) | the open escalations of the unit (TEAM §7.8) | every Regent decision the pass cites, from its decisions register | n/a — a machine stage reads artefacts only and is given no reasoning |
+| **Verify** · QA: the project copy first (`library/layouts.md` §3), else `library/team/QA.md` | the stored Pass Declaration of the pass | the records its `engines` line cites (23.4) | the Verify packet, and the stored change notes, gate log, tests and surface diff (`library/team/references/packets.md` §2, row QA), each with its SHA-256 | the open returns routed to QA | the open escalations of the unit (TEAM §7.8) | every Regent decision the pass cites, from its decisions register | DV's reasoning in any form: commit bodies, PR descriptions, session transcripts, the orchestrator's summary (`library/team/references/packets.md` §2, row QA) |
+| **Accept** · PO: the project copy first (`library/layouts.md` §3), else `library/team/PO.md` | the stored Pass Declaration of the pass | the records its `engines` line cites (23.4) | the Accept packet, and the stored risk opinion, version verdict and DA analysis if any, each with its SHA-256 | the open returns routed to PO | the open escalations of the unit (TEAM §7.8) | every Regent decision the pass cites, from its decisions register | DV's implementation reasoning; the diff (`library/team/references/packets.md` §2, row PO) |
+| **Close** · PO decides; DV, QA and DA supply: `library/team/PO.md`, `library/team/DV.md`, `library/team/QA.md` and `library/team/DA.md`, each project copy first (`library/layouts.md` §3) | the stored Pass Declaration of the pass | the records its `engines` line cites (23.4) | every stored packet and return of the pass, each with its SHA-256 | every open return of the unit | the open escalations of the unit (TEAM §7.8) | every Regent decision the pass cites, from its decisions register | each supplying role keeps the withholdings of its own row (`library/team/references/packets.md` §2) |
+| **Coordination** · no role (§12): `skills/team/SKILL.md`, with `library/team/TEAM.md` §3 and §7 | the stored Pass Declaration of the pass | the records its `engines` line cites (23.4) | every stored packet and return of the pass, each with its SHA-256 | every open return of the unit, with its destination | the open escalations of the unit (TEAM §7.8) | every Regent decision the pass cites, from its decisions register | every row's withholdings, applied to the packets it builds; it forwards no withheld item (`skills/team/SKILL.md` Step 4) |
+
+For every row, these also hold:
+
+- The receiving engine re-derives nothing these records hold. It reads each one as stored, against its SHA-256.
+- An open return is a return routed under `skills/team/SKILL.md` Step 6 whose destination role has not yet returned its next artefact for the unit.
+- The withholdings of cell 8 still apply after a shift: the receiving engine is withheld what the role was withheld before.
+- What each engine does not enforce, with its source:
+  - Codex: no hooks and no registered role agents, so no tool limits (`codex-plugins/README.md`, "Differences");
+  - Claude: a role agent that is not installed falls back to `general-purpose`, marked `tool limits: not enforced` (`skills/team/SKILL.md` Step 5); `python scripts/install-agents.py --check` shows which agents are installed;
+  - the human: a person who plays a role is held by no tool limit and no hook, and the declaration says so (`skills/team/SKILL.md` Step 2 check 8).
+
+### 23.4 Records: where they live, and which are in force
+
+Every gear record and every shift record is one file in a record location, which is a folder. The
+coordination writes every record, one at a time, so it is the only writer of a record location.
+
+Where the records of a unit are written:
+
+- (i) a dotted-layout project and (ii) a classic-layout project: the folder that the gear and shift records row of `library/layouts.md` §2 names, under the project's guidelines root (`library/layouts.md` §1). Regency itself holds `.guidelines/`, so its live records are case (i).
+- (iii) a repository with no guidelines root (`library/layouts.md` §1): a folder outside the repository, which the pass declaration names on its `engines` line, under `records`.
+- **The root.** In cases (i) and (ii), record paths are relative to the repository root, the directory that holds `.git`, from which `library/layouts.md` §1 probes. For regency, that is the regency root (`library/layouts.md` §5).
+- A path that a record or a declaration writes is relative to that root for a file inside the repository, and absolute, or written with a placeholder this section defines, for a file outside it.
+- `<records>` = the record location of the unit: in cases (i) and (ii), the folder of that `library/layouts.md` §2 row under the guidelines root, written relative to the repository root; in case (iii), the absolute path that the pass declaration gives under `records`.
+- `<stamp>` = a record's `recorded_at` with every `-`, `:` and `.` removed, for example `20261129T093000000000Z`.
+- A gear record is the file `<records>/<stamp>.gear.json`, and a shift record is the file `<records>/<stamp>.shift.json`. `<stamp>` has a fixed width, so the names sort in time order.
+- **Dry records.** A declare-only pass may rehearse a shift in a dry location: a folder outside the repository that its declarations name under `records`, marked `(dry)`. Being in that folder is what makes a record dry. Dry records are not part of the unit's live gear history, and no live declaration cites them. The dry location is the one named exception to the location rules above, and every declaration that cites a dry record states it.
+
+Recorded times:
+
+- A gear record or a shift record carries a recorded time strictly later than that of every record already written in the same record location.
+- The one exception is a gear record derived from a shift, which carries that shift record's time. Under `gear/v1` no gear record is derived (C2), so the exception has nothing to apply to.
+
+The gear records in force are the latest gear record, plus every shift record whose recorded time is
+strictly later than that gear record's, in the order of their recorded times. The definition holds
+whether or not the contract derives a gear record from a shift. In a record location that holds
+more than one unit, both are read per unit, as `gear_in_force` reads them (23.5).
+
+### 23.5 The record forms: `gear/v1` and `shift/v1`
+
+The contract of record is the DA's stored Shape return of EMS-002/ORD-0003, shape 1. Until the
+Regent retires that copy, it stays the contract of record, and the lines below equal it.
+
+#### Contract lines
+
+- **C1.** The contract gives one gear-record form, `gear/v1`, which covers derived and non-derived gear records alike; because no gear record is derived (C2), every gear record has that form and no other.
+- **C2.** A gear record is never derived from a shift: writing a shift record writes no gear record, and a gear record is written only on its own trigger (gear record, Trigger), never as a consequence of a shift.
+- **C3.** A gear record identifies no shift record: the `gear/v1` form has no field that refers to a shift record, so a reader of a gear record alone can tell that it is not derived from any shift record.
+- **C4.** Rule one of Q1a: a derived gear record identifies exactly one shift record; under this contract no gear record is derived (C2), so no gear record identifies any shift record and the rule holds with nothing to apply to.
+- **C5.** Rule two of Q1a: at most one gear record is derived from any one shift record; under this contract the number of gear records derived from each shift record is zero.
+- **C6.** Within one record location, every record's `recorded_at` is strictly later than the `recorded_at` of every record already written in that location, whatever its form or unit, with no exception, because no gear record is derived.
+- **C7.** `recorded_at` is a string matching `^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{6}Z$`, a valid UTC date and time to the microsecond; two values are compared by ordinal string comparison, which for this fixed-width UTC form is chronological order.
+- **C8.** A shift record of a unit is written in the record location that holds that unit's gear record, so both kinds of record of one unit are always in one record location.
+
+#### Encoding (both forms)
+
+- One record per file. The file holds exactly one JSON object (RFC 8259), encoded in UTF-8. One leading byte-order mark is allowed and is not part of the record, because Windows PowerShell 5.1 writes one with `-Encoding UTF8`.
+- Member names are case-sensitive. Member order and whitespace carry no meaning.
+- A duplicate member name makes the file invalid. JSON parsers disagree on duplicates, so a writer never writes one and a checker refuses it.
+- No value is `null`. A `null` fails the type of its field.
+- A file that is not one JSON object, a Pass Declaration for example, matches neither form.
+- Where record files live, and how they are named, belongs to the playbook and to DV (criterion 5, "Location"). The file name and the path are not fields. A declaration cites a record by its path (criterion 6).
+
+#### Record 1 — the gear record
+
+**Name:** gear record, form `gear/v1`. It implements ORD-0003's `gear`: "the engine assignment of the four roles and of the coordination at one moment, recorded with its time and its reason".
+
+**Trigger:** the opening gear of a unit in a record location. Exactly one is written, when the unit's gear is first recorded in that location, and before any shift record of that unit there. That happens when a pass on the unit is first declared with a gear, or declared again under criterion 7. It states the gear the Regent's recorded decision assigns to the unit. In the dry shift, G0 states the R30 gear. A shift does not trigger a gear record (C2). Neither does a re-dispatch, a stop (criterion 3) or an engine's capacity report.
+
+**Payload:**
+
+| Field | Type | Optionality | Meaning |
+|---|---|---|---|
+| `form` | string, the constant `"gear/v1"` | required | the record's form and contract version |
+| `unit` | string, non-empty, the fully-qualified unit id exactly as the pass declaration's `Unit` writes it, for example `"EMS-002/ORD-0003"` | required | the unit whose roles this gear assigns |
+| `recorded_at` | string, per C7 | required | the gear's time (ORD-0003 `gear`: "its time") |
+| `reason` | string, non-empty after trimming whitespace; names the Regent's decision that assigns this gear by its register id | required | the gear's reason (ORD-0003 `gear`: "its reason") |
+| `assignment` | object with exactly the five members below, and no other | required | the engine of each role and of the coordination |
+| `assignment.PO` | string, one of `"Codex"`, `"Claude"`, `"human"` (case-sensitive) | required | engine of PO |
+| `assignment.DV` | same enum | required | engine of DV |
+| `assignment.QA` | same enum | required | engine of QA |
+| `assignment.DA` | same enum | required | engine of DA |
+| `assignment.coordination` | same enum | required | engine of the coordination |
+
+**Types:** JSON string and object only. No number, boolean, array or `null` appears. The engine enum is closed: `Codex`, `Claude`, `human`, spelled as the Pass Declaration's `engines` line prints them (`human` as in SKILL Step 2 check 8). A new engine is a new contract version.
+
+**Optionality:** every field is required, and no field is optional. A field the table does not name makes the record invalid (criterion 5, third condition). An object with five fixed members means each of PO, DV, QA, DA and the coordination has exactly one engine (criterion 2(b)), with no duplicate and no gap.
+
+**Key:** `(record location, unit)`, with exactly one gear record per unit per location (W5). `recorded_at` is also unique within the location (C6), so `(record location, recorded_at)` is a second key. There is no separate record id. The record's path cites it, and its fields are never edited (W4).
+
+**Granularity:** one record per unit per record location. It is the unit's opening assignment of all five, at one moment.
+
+#### Record 2 — the shift record
+
+**Name:** shift record, form `shift/v1`. It implements ORD-0003's `shift`: "the Regent’s declaration that moves one or more roles, or the coordination, to another engine". It records the declaration and is not the declaration itself. The declaration is the Regent's decision in the register the pass uses, and the record's `reason` names it.
+
+**Trigger:** the Regent declares a shift for a unit. One shift record is written per unit the declaration moves, in the location of that unit's gear record (C8). It is written before the stage boundary at which the shift takes effect (criterion 2(c)). Only the Regent's declaration triggers one (criterion 2(a)). A re-dispatch on the same engine is not a shift and writes no shift record (criterion 3). An undo is a later shift record, never an edit (criterion 2(d)).
+
+**Payload:**
+
+| Field | Type | Optionality | Meaning |
+|---|---|---|---|
+| `form` | string, the constant `"shift/v1"` | required | the record's form and contract version |
+| `unit` | string, as in the gear record | required | the unit whose roles move |
+| `recorded_at` | string, per C7 | required | the shift's time |
+| `reason` | string, non-empty after trimming whitespace; names the Regent's decision that orders the shift by its register id | required | the shift's reason and authority |
+| `moves` | object with 1 to 5 members, each member name one of `PO`, `DV`, `QA`, `DA`, `coordination`, and no other name | required | the roles moved, each to its receiving engine |
+| `moves.<role>` | string, one of `"Codex"`, `"Claude"`, `"human"` (case-sensitive) | each member optional; at least one present | the receiving engine of that role |
+
+**Types:** JSON string and object only. The engine enum is the gear record's.
+
+**Optionality:** `form`, `unit`, `recorded_at`, `reason` and `moves` are required. Inside `moves`, each of the five members is optional, and at least one is present. A role absent from `moves` keeps its engine. A field or member the table does not name makes the record invalid.
+
+**Key:** `(record location, recorded_at)`, unique by C6. There is no separate record id. The record's path cites it.
+
+**Granularity:** one record per Regent shift declaration per unit. It is the set of moves that declaration makes for that unit, at one moment. The engine each role moves from is deliberately not stored. It is the gear in force just before the shift, and storing it again would be a redundant copy (W2 checks it instead).
+
+#### Location rules
+
+A file can meet criterion 5's four field conditions and still break one of these. They are checked by reading the whole location.
+
+- **W1.** A shift record of a unit is written only where a gear record of that unit already exists (C8). The fold below needs a start.
+- **W2.** Each member of `moves` names an engine that differs from the one the gear in force gives that role just before the shift. A shift moves a role "to another engine". A move to the same engine is invalid.
+- **W3.** C6, with this writer rule. `recorded_at` is the writer's UTC clock, truncated to the microsecond. If that value is not strictly later than the latest `recorded_at` in the location, the writer uses the latest plus one microsecond.
+- **W4.** Records are append-only. None is edited or deleted (criterion 2(d); TEAM §7.9).
+- **W5.** There is at most one gear record per unit per location.
+
+#### Read model
+
+`gear_in_force(location, unit)` starts from the `assignment` of the unit's gear record in that location. It then applies every shift record of that unit in that location whose `recorded_at` is strictly later than the gear record's, in ascending `recorded_at`. Each member of `moves` replaces that role's engine. The records it reads are exactly criterion 6's "gear records in force", restricted to the unit: the latest gear record, plus every later shift record, in time order. Consumers such as the declaration and the load table read through this name, never by re-folding files their own way (DA.md §9 rule 3).
+
+### 23.6 The declaration: the gear and the independence
+
+The Pass Declaration (`skills/team/SKILL.md`, "Output — the Pass Declaration") carries the two
+lines below, each on its own line.
+
+**The `engines` line.**
+
+- The key is `engines`. It names the engine of each of PO, DV, QA, DA and the coordination: `Codex`, `Claude` or `human`, where `human` means a person plays the role, as `skills/team/SKILL.md` Step 2 check 8 says.
+- It names the record location under `records`, and cites, by path, the gear records in force under `in_force`, in the order of their recorded times.
+- A declaration whose records are dry marks the location `(dry)` and states that it is the named exception of 23.4.
+- Printed form: `engines: { PO: Claude, DV: Claude, QA: Claude, DA: Claude, coordination: Claude, records: <records>, in_force: [<records>/<stamp>.gear.json] }`.
+
+**When a shift shows.** The rule is: a declaration prints the gear that will hold at the next stage boundary.
+A declaration printed after a shift record therefore shows that shift. The shift still takes effect
+for dispatch only at the next stage boundary (23.1).
+
+**The `independence` line.** It is always printed. Its value comes from a closed list, read in this
+order:
+
+- `degraded` when the mode is single-context, whatever the gear (`skills/team/SKILL.md` Step 5);
+- otherwise, `same-engine` when one engine holds both roles of a listed pair;
+- otherwise, `full`.
+
+The listed pairs are exactly {DV, QA} and {DV, PO}.
+
+`same-engine` and `degraded` also state:
+
+- each listed pair that shares an engine, and that engine, or `pairs: none`;
+- the dispatch mode (`skills/team/SKILL.md` Step 1);
+- for each role in those pairs, whether its tool limits are enforced, read from the table below.
+
+Printed form: `independence: same-engine — pairs: {DV, QA} on Claude, {DV, PO} on Claude; mode: isolated; tool limits: DV yes, QA yes, PO yes`.
+
+**Model family.** Model family is the engine. Two roles share a model family exactly when the gear
+gives them the same engine.
+
+**Enforcement.** Whether a role's tool limits are enforced is read from this fixed table, engine ×
+mode:
+
+| Engine | isolated | single-context | declare-only |
+|---|---|---|---|
+| Codex | `no` | `no` | `n/a` |
+| Claude | `yes`, except `no` for any role that the same declaration's `defects` name as fallen back to `general-purpose` (`skills/team/SKILL.md` Step 5) | `no` | `n/a` |
+| human | `n/a` | `n/a` | `n/a` |
+
+Codex has no registered role agents (23.3). In single-context mode every role runs with the
+coordination's own tools. A declare-only pass dispatches nothing, and a person has no tool limits.
+
+**Statuses** (TEAM §7.3), by value of the `independence` line:
+
+| `independence` | QA's risk opinion | The PO's acceptance |
+|---|---|---|
+| `full` | `SUPPORTED` | `SUPPORTED` |
+| `same-engine` | `INFERRED` | `INFERRED` |
+| `degraded` | `INFERRED` | `INFERRED` |
+
+### 23.7 Passes declared before this section
+
+A pass that was declared under regency 3.3, before this section existed, and that is still open,
+has no gear record. Such a pass is declared again, with the gear in force, before its next stage
+dispatches, and that declaration writes the unit's opening gear record (23.5, the gear record's
+Trigger). Its stored artefacts are kept unchanged.
