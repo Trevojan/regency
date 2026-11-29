@@ -44,6 +44,7 @@ In the table, `<G>` is the guidelines root of the project.
 | the entry/index document of `<G>` (`.shortcuts/README.md` or `AGENTS.md`) | reading order, id grammar, the rules that do not bend |
 | role specs: `TEAM.md` §3, §7, then `<ROLE>.md` §19 — project copy first, else `library/team/` | the contract matrix; the shared control binding; each role's control binding |
 | `library/team/ORCHESTRATION.md` | this skill's process basis |
+| `library/team/ORCHESTRATION.md §23` | gears: which engine runs each role and the coordination, the gear and shift records, what a receiving engine loads at a stage boundary |
 | the plan documents (`CHECKLIST`, `LADDER_PLAN_*`, `GATE_*`, state file) | the unit, its phase, its gate |
 | the decisions register (`DECISIONS.md`) | ratified norms; the adoption stage, if recorded |
 
@@ -104,6 +105,10 @@ Agent tool provides isolated subagents; without it, the mode is single-context.)
 - **isolated** — a subagent/Task tool exists, so each role can run in a fresh context
 - **single-context** — no such tool; every role would share this context
 - **declare-only** — the user asked for it, or single-context and the user has not asked to run
+
+**Read the gears.** For the unit, read the gear records in force and the engine they give each role
+and the coordination (`library/team/ORCHESTRATION.md §23`). A pass declared before that section
+existed has no gear record; 23.7 there says what happens before its next stage dispatches.
 
 ### Step 2 — Go / no-go
 
@@ -178,7 +183,15 @@ You forward **files**, never your summary of them. When routing a return, forwar
 artefact — the bug report, the gate log — not your interpretation. A summary is reasoning,
 and reasoning passed between agents is unverifiable (ORCH §11).
 
+Each packet also carries what its stage's row of the load table names (`library/team/ORCHESTRATION.md §23`,
+23.3), so an engine that receives a role after a shift starts from the stored records, never from a summary.
+
 ### Step 5 — Dispatch
+
+**Engines.** Dispatch each stage to the engine that the gear in force gives its role, read at the stage
+boundary (`library/team/ORCHESTRATION.md §23`). The role-agent paragraph below is how Claude runs a stage;
+what Codex and the human do not enforce is listed in that section. A stage whose engine stops follows its
+stop rule (23.2).
 
 **Isolated mode.** One fresh subagent per active stage, its prompt being the packet and
 nothing else. Stages run in order within the unit. When a subagent returns, check the
@@ -330,7 +343,8 @@ pass:
   unblocks: M01                # module this task releases, or none
   checklist: "7/10 applicable (70%)"   # met / applicable; not applicable leaves the denominator
   mode: isolated | single-context | declare-only
-  independence: full | degraded
+  engines: { PO: Claude, DV: Claude, QA: Claude, DA: Claude, coordination: Claude, records: <path>, in_force: [<path>] }   # each Codex | Claude | human; library/team/ORCHESTRATION.md §23
+  independence: full | same-engine | degraded   # not full: the pairs sharing an engine, the mode, tool limits per role (§23)
   adoption_stage: 1..5 | UNRESOLVED
   regime: ACTIVE | RESTRICTED | HALTED
   decision: ACT | RESTRICT | HOLD | RETURN | ESCALATE | STOP
