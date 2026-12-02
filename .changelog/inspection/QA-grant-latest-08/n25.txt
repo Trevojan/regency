@@ -1,0 +1,2 @@
+.	git -C .git/modules/sub reset --hard
+.	git -C sub reset --hard

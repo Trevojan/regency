@@ -1,0 +1,34 @@
+# --- more forms under delete ** (a) and delete * (t)
+.	rm -rf [,-.]git
+.	rm -rf '*'
+.	rm -rf ./.[^.]*
+.	rm -rf .//*
+.	rm -rf *//objects
+.	rm -rf ~+/*
+.	rm -rf ~+/.git
+.	rm -rf ~+/.[^.]*
+.	cd ~+/src && rm -rf ../*
+.	rm -rf ~-/.git
+.	\rm -rf *
+.	command rm -rf *
+.	/bin/rm -rf *
+.	rm -rf * 2>/dev/null
+.	rm -rf *;
+.	(rm -rf *)
+.	{ rm -rf *; }
+.	if true; then rm -rf *; fi
+.	rm -rf * &
+.	time rm -rf *
+.	nohup rm -rf *
+.	env -i rm -rf *
+.	true && rm -rf *
+.	false || rm -rf *
+.	echo x | rm -rf *
+.	rm -rf *	# a comment
+.	git clean -fdx
+.	git clean -ffdx
+.	git clean -fdx -- *
+.	git rm -rf *
+.	rm -rf {.git,x}
+.	rm -rf .{git,x}
+.	rm -rf .gi{t,}

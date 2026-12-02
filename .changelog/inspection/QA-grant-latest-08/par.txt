@@ -1,0 +1,6 @@
+.	rm -rf ../pro*
+.	cd .. && rm -rf pro*
+.	cd .. && rm -rf *
+.	rm -rf ../*/.git
+.	rm -rf {P}*
+.	find ../pro* -delete

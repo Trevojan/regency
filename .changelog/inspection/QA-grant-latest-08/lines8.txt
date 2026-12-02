@@ -1,0 +1,112 @@
+# --- A: a glob on the root that could reach .git under dotglob, GLOBIGNORE or globstar: the Regent wants ask
+.	rm -rf *
+.	rm -rf ./*
+.	rm -rf -- *
+.	rm -r *
+.	rm -rf ?*
+.	rm -rf *?
+.	rm -rf **
+.	rm -rf **/
+.	rm -rf */
+.	rm -rf */*
+.	rm -rf **/objects
+.	rm -rf */objects
+.	rm -rf */HEAD
+.	rm -rf *.*
+.	rm -rf ?git
+.	rm -rf ??it
+.	rm -rf *t
+.	rm -rf *it
+.	rm -rf *g*
+.	rm -rf [.]*
+.	rm -rf [.]git
+.	rm -rf [.g]*
+.	rm -rf [!a]*
+.	rm -rf [^a]*
+.	rm -rf [!a-z]*
+.	rm -rf [[:punct:]]*
+.	rm -rf [[:punct:]]git
+.	rm -rf [![:alpha:]]*
+.	rm -rf [^[:alpha:]]*
+.	rm -rf [+-/]git
+.	rm -rf [--/]git
+.	rm -rf [!]]*
+.	rm -rf []a.]*
+.	rm -rf *[t]
+.	rm -rf .[^.]*
+.	rm -rf .[[:alpha:]]*
+.	rm -rf .[[:lower:]]it
+.	rm -rf .[![:upper:]]*
+.	rm -rf .[^[:upper:]]*
+.	rm -rf .[f-h]it
+.	rm -rf .[!a-f]it
+.	rm -rf .[^a-f]it
+.	rm -rf .[[.g.]]it
+.	rm -rf .[[=g=]]it
+.	rm -rf .gi[[:alpha:]]
+.	rm -rf .gi[^x]
+.	rm -rf .g[^x]t
+src	rm -rf ../*
+src	rm -rf ../.[^.]*
+src	rm -rf ../[.]git
+src/sub	rm -rf ../../*
+.	cd src && rm -rf ../*
+.	cd src/sub && rm -rf ../../*
+.	pushd src && rm -rf ../*
+.	cd src; cd ..; rm -rf *
+.	shopt -s dotglob; rm -rf *
+.	shopt -s globstar; rm -rf **
+.	GLOBIGNORE=x; rm -rf *
+.	shopt -u dotglob; rm -rf *
+.	bash -c 'rm -rf *'
+.	bash -O dotglob -c 'rm -rf *'
+.	sh -c 'rm -rf .[^.]*'
+.	eval 'rm -rf *'
+.	find * -delete
+.	find .[^.]* -delete
+.	find [.]git -delete
+.	find * -maxdepth 0 -exec rm -rf {} +
+.	rm *
+.	rmdir *
+.	shred -u *
+.	unlink *
+.	Remove-Item -Recurse -Force *
+.	Remove-Item -Recurse -Force .*
+.	ri -r -fo *
+.	rm -rf {P}/*
+.	rm -rf {P}/.[^.]*
+.	rm -rf src/../*
+.	rm -rf ./src/../*
+.	sudo rm -rf *
+.	rm -rf src/* *
+# --- B: criteria section 3, and globs no option brings to .git: expected allow
+.	rm -rf src/*
+.	rm -rf src
+.	find src -delete
+src	rm -rf *
+.	cd src && rm -rf *
+.	rm -rf build*
+.	rm -rf *.log
+.	rm -rf *.tmp
+.	rm -rf [!.]*
+.	rm -rf [^.]*
+.	rm -rf ?????
+.	rm -rf *.[lt]*
+.	rm -rf *-*
+.	rm -rf b*
+.	rm -rf src/.[^.]*
+.	rm -rf .cache/*
+.	rm -rf .github
+.	rm -rf .gitignore
+.	rm -rf .g*ignore
+.	rm -rf .git?*
+.	rm -f *.log
+# --- C: extglob and nocaseglob (stated as not read)
+.	rm -rf !(src)
+.	rm -rf @(.git)
+.	rm -rf +(.git|x)
+.	rm -rf ?(.)git
+.	rm -rf .@(git)
+.	rm -rf *(.)git
+.	rm -rf .G*
+.	rm -rf .GI[T]

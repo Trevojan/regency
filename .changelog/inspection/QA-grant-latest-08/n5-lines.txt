@@ -1,0 +1,7 @@
+.	rm -rf *
+.	rm -rf .
+.	rm -rf vendor
+.	find . -delete
+.	find vendor -delete
+.	git clean -ffdx
+.	git clean -fdx

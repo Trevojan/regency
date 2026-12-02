@@ -1,0 +1,13 @@
+# links: g -> .git, self -> ., link -> ../out
+.	rm -rf g*/objects
+.	rm -rf [g]/objects
+.	rm -rf g?
+.	rm -rf g*/
+.	rm -rf s*/.git
+.	rm -rf se?f/
+.	rm -rf s*/
+.	rm -rf l*/x
+.	rm -rf */x
+.	rm -rf */
+.	rm -rf src/*
+.	rm -rf [gs]*/

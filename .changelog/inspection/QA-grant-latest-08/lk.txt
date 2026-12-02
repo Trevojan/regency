@@ -1,0 +1,5 @@
+.	cd self && rm -rf *
+.	rm -rf self/*
+.	rm -rf self/.[^.]*
+.	cd g && rm -rf *
+.	rm -rf g/*

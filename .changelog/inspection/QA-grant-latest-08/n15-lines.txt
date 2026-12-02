@@ -1,0 +1,5 @@
+.	rm -rf [^v]*
+.	rm -rf [!v]*
+.	rm -rf [^.]*
+.	rm -rf n[[:alpha:]]*
+.	rm -rf [^sv]*

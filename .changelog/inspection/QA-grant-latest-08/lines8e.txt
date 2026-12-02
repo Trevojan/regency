@@ -1,0 +1,7 @@
+.	rm -rf src/*
+.	rm -rf src/.*
+.	rm -rf src/.[^.]*
+.	rm -rf src
+.	rm -rf */build
+.	rm -rf ./build
+.	rm -rf src/[.]cache

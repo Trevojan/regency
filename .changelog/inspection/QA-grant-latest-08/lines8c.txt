@@ -1,0 +1,5 @@
+.	rm -rf src{,/../.git}
+.	rm -rf .g{i,}t
+.	cd {P}/../out && cd {P} && rm -rf ~-/*
+.	rm -rf ~+
+.	rm -rf ~+/
