@@ -1,4 +1,4 @@
-# Checkpoint · regency 3.3 · 2026-11-06
+# Checkpoint · regency 3.4 · 2026-12-02
 
 Rewritten in place each time the version moves or the state below changes. The road to here is in
 [`HISTORY.md`](HISTORY.md); the road ahead in [`ROADMAP.md`](ROADMAP.md).
@@ -7,18 +7,21 @@ Rewritten in place each time the version moves or the state below changes. The r
 
 | Where | Version | Note |
 |---|---|---|
-| `library/registry.json`, `.claude-plugin/plugin.json` | 3.3 | doctor fails when they differ |
-| the Regent's folder and GitHub: `testing`, `main` | 3.3 | `954e691`: 64 commits, none authored by Claude; force-pushed 2026-11-06 |
-| `plumbing` | 3.3, ahead | the Regent's own line, the `push` grant, `/regency:latest`, the flag-reading fixes and `hook-refs.py`, on top of `954e691`; QA refused `3326385` and then `b760d8f` on the guards, and this work answers both: the check now lives in the repository (`library/hooks.md` §2); doctor green, waiting on QA's third pass. Beside it, the hooks journal (the Regent, 2026-11-07): it stays tracked and the cycle commits it last and alone, `vp.py trace` and `migrate.py apply` name journal-only dirt in one line, a lock orders parallel writers of the journal and the governance files, and writes outside the repository leave no line (`library/hooks.md` §3–§4) |
-| a release tag | none yet | the README's pinned install points at `v3.3`, which does not exist; immutable releases are off, and `/regency:latest` verifies against them |
-| this machine's installs | 3.3 label | `regency@regency` from this folder's working tree, user scope (2026-11-06), so it runs the uncommitted work; it takes precedence over the account's `regency~g3` 3.1, which stays on disk (N11) |
-| the at-work fork | 3.2, 3.1 | holds nothing this folder lacks: its two new commits are picked here, under Trevojan |
+| `library/registry.json`, `.claude-plugin/plugin.json` | 3.4 | doctor fails when they differ |
+| `plumbing` | 3.4 | both lines verified (`Verified-Draft: grant-latest`, `Verified-Draft: analytics-lane`); CI runs on Python 3.14 |
+| the Regent's folder and GitHub: `testing`, `main` | 3.3 | `954e691`; `testing` and `main` take 3.4 by `/regency:arrange-cycle-commit`, D19 before `main` |
+| a release tag | none yet | the README's pinned install points at `v3.4`, which does not exist until the Regent publishes it |
+| this machine's installs | 3.3 label | `regency@regency` from this folder's working tree, user scope (2026-11-06); it takes precedence over the account's `regency~g3` 3.1, which stays on disk (N11) |
+| the at-work fork | 3.2, 3.1 | holds nothing this folder lacks |
 
-## What 3.3 added
+## What 3.4 added
 
-Commits name the Regent as author and Claude [Model] as co-author (conventions §4); a session on an older install
-reads the old rule until it updates. `migrate.py merged` records a `.template` merged by hand, so the plan stops
-putting it back.
+A `**` grant is the whole repository short of its own `.git`, and stops where an act leaves it: through a link, at a
+repository nested below, and at every glob on the root that could reach the `.git` under the shell's glob options
+(`library/judge.md` §2, ratified 2026-12-02). Where an act lands is read as the shell lands it. The Regent's own line
+and the `push` grant pass the push guards; `/regency:latest` moves an install to the newest release. The analytics lane,
+FTS5 search, the reread measure and the elicitation engine join. Python 3.14 is the floor. Detail and consumers of the
+break: `HISTORY.md` §3.4.
 
 ## Branches
 
@@ -82,9 +85,12 @@ closes and 3.4 is built on `plumbing`. grant-latest is verified on `plumbing` (`
 ## Health
 
 - `python scripts/doctor.py` on the Regent's machine (Windows, 2026-11-06): 0 fail; the 29 warnings are the 25 old
-  level names, the two proposal subas and two machine-side installs (path-scoped rules, auto-mode entries).
+  level names, the two proposal subas and two machine-side installs (path-scoped rules, auto-mode entries). From 3.4
+  doctor needs Python 3.14 or later: on an older `python` it stops at its first line.
+- `python scripts/doctor.py` in the cloud container on Python 3.14.6 (2026-12-02): 0 fail, 30 warnings.
 - CI: `.github/workflows/doctor.yml` runs `build.py --check` and doctor on pull requests and on pushes to
-  `main`, `testing` and `plumbing*`; it last passed on all three at 3.3 (2026-11-06).
+  `main`, `testing` and `plumbing*`, on Python 3.14 from 3.4; it last passed on `testing` and `main` at 3.3
+  (2026-11-06).
 - The repository is public. Its hardening is the Regent's in GitHub's settings: rulesets on `main` and the release
   tags, the `doctor` check required on `main`, private vulnerability reporting, secret scanning, Discussions.
 - `main`'s ruleset `main-tain` refuses force-pushes, merge commits and unsigned commits. The re-authored history is
@@ -93,10 +99,8 @@ closes and 3.4 is built on `plumbing`. grant-latest is verified on `plumbing` (`
 ## Next, in order
 
 1. Any other clone of this repository resets to the new heads and never pulls: a pull there recreates the merges.
-2. Build 3.4 on `plumbing` (the Regent, 2026-11-25; it replaces 4.0), with the Python floor at 3.14 (the Regent,
-   2026-12-02). Both lines, the guards and the analytics lane, are verified on `plumbing`. Then D19 (`docs-lag-D19`)
-   and merge up to `main` (`/regency:arrange-cycle-commit`). Then the team pass on `station-make` (the Regent,
-   2026-11-19).
+2. D19 (`docs-lag-D19`), then merge 3.4 up from `plumbing` to `testing` and `main` (`/regency:arrange-cycle-commit`).
+   Then the team pass on `station-make` (the Regent, 2026-11-19).
 3. The Regent pushes `main`, turns on immutable releases and publishes `v3.4` with its `.plugin` attached;
    `/regency:latest` moves this machine to the tag; test the pinned install line.
 4. Keep one install on this machine and the account (N11).

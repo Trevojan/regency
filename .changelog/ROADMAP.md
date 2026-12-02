@@ -82,6 +82,7 @@ decision.
 | 3.1 | the Judge: the Regent's grants replace the hazard watch |
 | 3.2 | Windows consoles: UTF-8 hook streams, pack hooks cut on time; this folder's own ledger |
 | 3.3 | the Regent authors, Claude [Model] co-authors; a `.template` merged by hand is recorded |
+| 3.4 | the guards: `**` short of the `.git`, where the shell lands; the push grant; the analytics lane; Python 3.14 |
 
 ## Queued from the book
 
@@ -136,7 +137,7 @@ the Regent's merge of `testing` into `main` (done 2026-10-29).
   the original build plan renames them; doctor warns on each.
 - Two suba spines whose alignment stamps drifted (`suba-strategy`, `suba-research`): re-read, then re-stamp.
 - The required status check `doctor` on `main`: the workflow last passed there at 3.1.
-- The `v3.3` release from `main`, with the `.plugin` attached; the README's pinned install points at it.
+- The `v3.4` release from `main`, with the `.plugin` attached; the README's pinned install points at it.
 - This folder's own ledger (`.shortcuts/.virtual/ongoing.json`) is read by `vp.py` alone: the hooks and
   `/regency:health` find a ledger under a `.guidelines/` root only (`hook_wire.virtual_dir`), and a `.guidelines/`
   here would make the folder an unstamped project for the version gate.

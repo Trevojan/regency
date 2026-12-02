@@ -38,6 +38,7 @@ One line per version: the decision, not the file list. Detail in [`HISTORY.md`](
 
 | version | what it decided |
 |---|---|
+| **3.4** | `**` is the whole repository short of its own `.git` and stops where an act leaves it, read as the shell lands it; the Regent's own line and the push grant; the analytics lane, FTS5 search, the reread measure and the elicitation engine; Python 3.14 is the floor |
 | **3.3** | the Regent authors a commit and Claude [Model] co-authors it; a `.template` merged by hand is recorded, so the plan stops putting it back |
 | **3.2** | Windows as a first-class console (UTF-8 on every hook stream, pack hooks cut on time); this folder keeps its own work ledger |
 | **3.1** | the Judge: the Regent's grants (where, how, session / repo / machine / a named file) answer the hazard hook's ask ahead of time; nothing locks the session after a destructive step |

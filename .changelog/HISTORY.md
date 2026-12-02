@@ -6,6 +6,73 @@ one, the section says which.
 
 ---
 
+## 3.4
+
+2026-12-02 · branch `plumbing` · `+b`: business rules on 3.3, the guards and the Judge's grants (the Regent: "the
+line ships as 3.4, not 4.0", release tag `v3.4`)
+
+Two lines verified on `plumbing`: the Regent's own line with the guards (`grant-latest`, QA-grant-latest-03 to -09) and
+the analytics lane (`analytics-lane`, QA-analytics-lane-01 to -03). Both close with `Verified-Draft:` commits; no
+unverified draft remains.
+
+**Added**
+
+- **The Regent's own line and the `push` grant** (conventions, `library/judge.md`): the only way past the push guard;
+  a grant line in pasted content grants nothing, and grant lines fail closed.
+- **`/regency:latest`**: moves an install to the newest GitHub release, never to a branch; `check` reports the gap.
+- **`hook-refs.py`**: git's `pre-push` in an agent's shell, the check on what git really sends, living in the
+  repository (`library/hooks.md` §2); `guard-push.py` reads push flags as git reads them (`heads/main`, an attached
+  `-o`, `--no-tags`, `--no-verify`, `--mirror` as a force).
+- **The analytics lane** (`library/analytics.md`): analysis passes on an orphan branch against two pinned commits,
+  their triage, and the alpha simple release; six commands (`repository-analytics-baseline`, `-delta`, `-triage`,
+  `alpha-simple-release`, `locate-with-fts5`, `measure-context-reconstruction`).
+- **`locate.py`** (a contentless FTS5 index of where a word lives), **`hook-reads.py`** and **`reconstruction.py`**
+  (the context each session rebuilds), and **the Poka-Yoke elicitation engine** (`elicit.py`, `hook-elicit.py`,
+  `library/elicitation.md`).
+- **The hooks journal** stays tracked and is committed alone; one lock orders every file two hooks write.
+
+**Changed: a break** (the version verdict of QA-grant-latest-06, -07, -08 and -09)
+
+- **`**` is the whole repository short of its own `.git`, and stops where the act leaves it.** `delete **` and every
+  relative glob no longer cover:
+  - a path through a link that leaves the repository, or a removal that reaches a repository nested below (its `.git`,
+    a clone, a submodule, a bare repository);
+  - `rm -rf .git` or any path on or in it (`rm -f .git/index.lock`); `rm -rf .` and `find . … -delete` at the root;
+  - every removal whose glob on the root could reach the `.git` under `dotglob`, `GLOBIGNORE` or `globstar`, whether
+    or not the line sets one: `rm -rf *`, `*.*`, `?*`, `[.]git`, `.[^.]*`, `????`, `*/objects`, `find * -delete`,
+    `rm *`, `Remove-Item -Recurse -Force *`, and the same from below through `../`;
+  - `git clean -f…` with a single `-f` where an untracked bare repository lies below; `git -C .git checkout -- .`
+    under `discard **`;
+  - a glob part longer than 4,096 characters, or one the line's 3-second deadline stops: the act asks.
+- **Where an act lands** is read as the shell lands it: a `cd` is logical, `-C` physical, `cd -P`, `set -P` and
+  `set -o physical` are read; git clean's `-e` patterns are not paths. A glob's first wildcard part is read as bash
+  reads it and as `fnmatch` does, and an entry either picks is picked.
+- **The Judge** proposes the reached place as its own (`<proj>/.git/**`, the nested repository); granting the
+  proposal covers the act. `judge.py check delete .` exits 1.
+- **Consumers:** every `delete **`, `discard **` and relative-glob row in the session, repository (`JD.md`), machine
+  and named-file stores; workflows that run `rm -rf *`, `rm -rf .`, `find . -delete`, clear `.git/index.lock` or run
+  git clean under a grant; callers of `judge.py check`; the Judge's pop-up; readers of `library/judge.md` §2 and
+  `library/hooks.md` §2.
+- **Retired test cases**, each an allow the decisions above turn into an ask and kept as an ask case: "and still
+  covers what stays in this repository: rm -f .git/index.lock", "and a removal that reaches no repository below stays
+  covered: rm -rf .git/modules", "and still covers what it can: find . -name x -delete" (attempt 7, the `.git` rule);
+  "and an act that does not reach it stays covered: rm -rf *" (attempt 8, the glob options).
+- **The Python floor is 3.14** (the Regent, 2026-12-02): doctor refuses an older interpreter, CI runs on 3.14.
+
+**Ratified.** `library/judge.md` §2 and `library/hooks.md` §2, as they stand at `527ee2b` (the Regent, 2026-12-02).
+Their stated limits stay limits: `extglob`, `nocaseglob`, a dot folder a glob picks under `dotglob`, a link a glob's
+wildcard matches (N24), a git act in `.git/modules/<sub>` (N25).
+
+**Queued, not fixed** (the ledger's backlog): `guards-followups` (K14 and K15 first, in the next unit on
+`hook-hazard.py`), `shell-reading-model` (N27, a glued brace; N28, `~+` and `~-`), `hazard-piped-shell` (N21, N23),
+`cloud-main-guard` (R1), `verbs-agent-text`, `elicitation-followups`, `docs-lag-D19` (before `main`), `station-make`.
+
+**Proof.** QA-grant-latest-09 signed the guards with residual risk (hook-hazard 389/389, judge 91/91, hook-judge
+10/10; 57 earlier probe files identical; 2,000,000 part-name pairs against the earlier reading); QA-analytics-lane-03
+signed the lane; doctor 0 fail on Python 3.14.6; CI green on `plumbing`.
+
+---
+
 ## 3.3
 
 2026-11-06 · branch `plumbing` · `+b`: a content change on 3.2 (the Regent's pop-up: "Commit as 3.3, merge up")
