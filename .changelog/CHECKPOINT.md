@@ -66,7 +66,12 @@ the PO accepted attempt 7 (`inspection/PO-grant-latest-07-accept.md`). The Regen
 norm text is ratified after a fix (the glob forms its Not-read list misses, and the `[^…]` reading at the `.git`
 sentence); the agents' shell may set `dotglob`, `GLOBIGNORE` or `globstar`, so before the close an eighth attempt makes
 every root glob that could reach `.git` ask; the line ships as 3.4, not 4.0, and the release tag is `v3.4`; then close
-and build 3.4 on `plumbing`.
+and build 3.4 on `plumbing`. DV's eighth attempt (`e35b22b`) did it; its QA pass signed the criteria with
+residual risk and escalated (`inspection/QA-grant-latest-08.md`): N26 (low, introduced: a glob with many wildcards holds
+the hook past its timeout, and hooks.md's three-second sentence no longer holds), a missing case (K13: a range holding
+the dot), and two pre-existing silent allows, N27 (a brace glued to a word) and N28 (bash's `~+` and `~-`). The Regent,
+2026-12-02: a ninth attempt for N26, K13's case and the sentence; N27 and N28 to the backlog (`shell-reading-model`);
+the glob-options rule stays at `dotglob`, `GLOBIGNORE` and `globstar`, with `extglob` and `nocaseglob` as stated limits.
 
 ## Health
 
@@ -82,7 +87,8 @@ and build 3.4 on `plumbing`.
 ## Next, in order
 
 1. Any other clone of this repository resets to the new heads and never pulls: a pull there recreates the merges.
-2. DV on `plumbing`, attempt 8: every root glob that could reach `.git` asks, and the norm text's fix; then QA, then
+2. DV on `plumbing`, attempt 9: N26 (bound the glob reading inside the deadline), K13's case, hooks.md's three-second
+   sentence (the Regent, 2026-12-02); then QA, then
    the close (`Verified-Draft: grant-latest`) and the 3.4 build (the Regent, 2026-11-25). The analytics lane is verified on `plumbing`; `plumbing` → `testing` waits on the guards
    line, which comes before it in the same history. Then build 3.4 (the Regent, 2026-11-25; it replaces 4.0); D19 (`docs-lag-D19`); merge up to `main`. Once grant-latest closes, the
    team pass on `station-make` (the Regent, 2026-11-19).
