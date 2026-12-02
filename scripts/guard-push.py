@@ -30,7 +30,7 @@ merge`, a push that configuration widens (`push.default=matching`, `remote.<name
 hook-refs.py stands behind it, on the refs git really sends (library/hooks.md §2).
 A missing/broken script FAILS OPEN in Claude Code, so run --selftest after moving this folder.
 
-Pure standard library, Python 3.8+.
+Pure standard library, Python 3.14+.
 """
 import json
 import os

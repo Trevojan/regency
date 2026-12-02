@@ -17,7 +17,7 @@ holds the inverted index and the node rows only.
 
 Modes:  index [--guidelines-only] · query TERMS... [--path PREFIX] [--limit N] [--any] [--raw] · --selftest
         (each mode takes --repo DIR)
-Pure standard library (sqlite3), Python 3.8+.
+Pure standard library (sqlite3), Python 3.14+.
 """
 import argparse
 import hashlib

@@ -27,7 +27,7 @@ What it promises: it stops an agent that forgets. --no-verify, a scrubbed enviro
 on evading the guards with the Regent's credentials is out of reach of any local check (conventions §5).
 
 Modes:  (no args) hook · --pre-push <remote> <url> · --install [dir] · --check [dir] · --uninstall [dir] · --selftest
-Pure standard library, Python 3.8+.
+Pure standard library, Python 3.14+.
 """
 import json
 import os

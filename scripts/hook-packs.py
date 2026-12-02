@@ -24,7 +24,7 @@ The answers are merged into one:
   failure       a crash, a timeout or a missing interpreter: one systemMessage line naming the pack and the hook
 
 With no active pack the dispatcher answers nothing, and its fast path exits before importing anything heavy: it
-runs on every tool call of every project. Writes nothing in the repository. Pure standard library, Python 3.8+.
+runs on every tool call of every project. Writes nothing in the repository. Pure standard library, Python 3.14+.
 """
 import os
 import sys

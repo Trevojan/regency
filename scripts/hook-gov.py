@@ -20,7 +20,7 @@ Kind: recorder. Never blocks, never decides a tool call; an error goes to stderr
 Adoption gate: silent outside a project that has <guidelines>/.shortcuts/.virtual/.
 
 Modes:  (no args) hook · --selftest · --print TEXT (route TEXT as if a subagent had returned it)
-Pure standard library, Python 3.8+.
+Pure standard library, Python 3.14+.
 """
 import importlib.util
 import json

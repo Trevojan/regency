@@ -21,7 +21,7 @@ tool_response.answers, then the `"question"="answer"` result text, split on the 
 holding quotes or commas is read whole.
 
 Modes:  (no args) hook · --selftest
-Pure standard library, Python 3.8+.
+Pure standard library, Python 3.14+.
 """
 import json
 import os

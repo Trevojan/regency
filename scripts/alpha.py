@@ -14,7 +14,7 @@ manifest names one - and `.alpha/` ignores itself, so nothing of it enters a com
 Nothing here pushes: `git push origin alpha-###` publishes the tag, on the Regent's yes.
 
 Modes:  plan [--ref REF] · cut MANIFEST|- [--build] · list · show ID · --selftest      (each mode takes --repo DIR)
-Pure standard library, Python 3.8+.
+Pure standard library, Python 3.14+.
 """
 import argparse
 import io

@@ -23,7 +23,7 @@ The lane is created only with --create-branch, after the Regent's yes (conventio
 Modes:  plan --mode baseline|delta [--spec REF] [--target REF] [--scope PATH ...] · record FILE|- [--create-branch]
         [--trailer LINE ...] · status · brief PATH ... · show ID · triage-schema [ID ...] [--pass AN-##]
         · triage ASSIGNMENT ... | --from-elicit EL-#### [--trailer LINE ...] · --selftest   (each takes --repo DIR)
-Pure standard library, Python 3.8+.
+Pure standard library, Python 3.14+.
 """
 import argparse
 import collections

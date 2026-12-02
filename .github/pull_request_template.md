@@ -7,7 +7,7 @@
 - [ ] `python scripts/build.py` run; no generated file edited by hand
 - [ ] `python scripts/doctor.py` exits 0
 - [ ] a new check plants a defect in its script's `--selftest`
-- [ ] no new dependency: Python 3.8+ standard library only
+- [ ] no new dependency: Python 3.14+ standard library only
 
 ## Hooks
 

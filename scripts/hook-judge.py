@@ -19,7 +19,7 @@ Not yet seen live: where a surface puts the answers in the PostToolUse event. Th
 tool_input.answers, then tool_response.answers, then a 'question'="answer" text (library/maintaining.md).
 
 Modes:  (no args) hook · --selftest
-Pure standard library, Python 3.8+.
+Pure standard library, Python 3.14+.
 """
 import os
 import re

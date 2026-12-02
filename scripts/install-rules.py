@@ -15,7 +15,7 @@ Usage
   python scripts/install-rules.py --force      overwrite a conflicting file (a .bak copy is kept)
   python scripts/install-rules.py --dest DIR   another destination (default: ~/.claude/rules)
 
-Re-run after editing library/rules/. Pure standard library, Python 3.8+.
+Re-run after editing library/rules/. Pure standard library, Python 3.14+.
 """
 import re
 import sys

@@ -29,7 +29,7 @@ One finding per line; exit 1 when any finding means RETURN, 2 when a shape or co
 
 Modes:  check --stage ROLE.STAGE FILE|-  ·  check --suba NAME [--direct] FILE|-  ·  envelopes FILE|-
         template NAME [--direct]  ·  show [--unit ID] [-n N]  ·  contracts  ·  stages  ·  --selftest
-Pure standard library, Python 3.8+.
+Pure standard library, Python 3.14+.
 """
 import argparse
 import functools

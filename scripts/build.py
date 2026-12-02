@@ -14,7 +14,7 @@ Usage (from anywhere; the root is found relative to this file):
   python scripts/build.py          write
   python scripts/build.py --check  write nothing; exit 1 if anything is out of date
 
-Pure standard library, Python 3.8+. No absolute paths, no network.
+Pure standard library, Python 3.14+. No absolute paths, no network.
 """
 import json
 import re

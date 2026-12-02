@@ -16,7 +16,7 @@ JSON by itself. One place owns:
 Adoption gate: hooks that WRITE (lineage, journal) act only when the project already has
 <guidelines>/.shortcuts/.virtual/. They never create guideline folders (library/layouts.md §1).
 
-Pure standard library, Python 3.8+. Importing it writes nothing.
+Pure standard library, Python 3.14+. Importing it writes nothing.
 """
 import contextlib
 import datetime

@@ -46,7 +46,7 @@ Checks
      every pack in regency's public layer passes packs.py check; an adopted source under packs/<id>/upstream/ is
      exempt from the path, portability and parse checks above (it follows its own project's rules)
 
-Pure standard library, Python 3.8+. Reads only; writes nothing (hook self-tests write to temp dirs).
+Pure standard library, Python 3.14+. Reads only; writes nothing (hook self-tests write to temp dirs).
 """
 import json
 import os
@@ -564,8 +564,8 @@ CHECKS = (check_manifest, check_build, check_skills, check_paths, check_absolute
 
 
 def main(argv):
-    if sys.version_info < (3, 8):
-        print("FAIL python 3.8+ required")
+    if sys.version_info < (3, 14):
+        print("FAIL python 3.14+ required")
         return 1
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")

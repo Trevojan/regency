@@ -29,7 +29,7 @@ Rules it enforces
   - A floating pin (latest, stable, lts, nightly, system) is a WARN: QA evidence must be reproducible.
 
 Environment: REGENCY_MISE = the mise executable to use (a path, a .py stub, or `none` for absent).
-Pure standard library, Python 3.8+.
+Pure standard library, Python 3.14+.
 """
 import contextlib
 import io

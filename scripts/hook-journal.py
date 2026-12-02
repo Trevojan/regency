@@ -21,7 +21,7 @@ can be shipped to any OTel backend unchanged:
 plus regency.event, regency.target (file or command head), regency.unit (M##.S##.T## when present).
 
 Modes:  (no args) hook · --selftest · --tail [N] (print the last N lines of this project's journal)
-Pure standard library, Python 3.8+.
+Pure standard library, Python 3.14+.
 """
 import importlib.util
 import json

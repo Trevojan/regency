@@ -26,7 +26,7 @@ Commands:
 Options: --repo DIR (default: the repository holding the current directory)
 
 Adoption gate: nothing is written in a project without <guidelines>/.shortcuts/.virtual/.
-Exit codes: 0 clean, 1 problems found (drift, check), 2 usage. Pure standard library, Python 3.8+.
+Exit codes: 0 clean, 1 problems found (drift, check), 2 usage. Pure standard library, Python 3.14+.
 """
 import json
 import os

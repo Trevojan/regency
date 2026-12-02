@@ -14,7 +14,7 @@ Usage
   python scripts/install-agents.py --force      overwrite a conflicting file (a .bak copy is kept)
   python scripts/install-agents.py --dest DIR   another destination (default: ~/.claude/agents)
 
-Re-run after moving this folder or editing library/agents/. Pure standard library, Python 3.8+.
+Re-run after moving this folder or editing library/agents/. Pure standard library, Python 3.14+.
 """
 import re
 import sys

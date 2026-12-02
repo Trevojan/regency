@@ -20,7 +20,7 @@ Modes:  check SCHEMA · start SCHEMA --task TASK · status [--session EL-####] �
         · reopen --session EL-#### --question ID --because TEXT · reset --session EL-#### · --selftest
         (each mode takes --repo DIR)
 Exit 0 done · 1 refused (validation_errors say why) · 2 no store, no session, malformed input.
-Pure standard library (sqlite3), Python 3.8+.
+Pure standard library (sqlite3), Python 3.14+.
 """
 import argparse
 import collections

@@ -14,7 +14,7 @@ Market pattern: resuming a thread from its last checkpoint (LangGraph checkpoint
 read as state, never as an instruction.
 
 Modes:  (no args) hook · --selftest · --print (the line for the current directory)
-Pure standard library, Python 3.8+.
+Pure standard library, Python 3.14+.
 """
 import importlib.util
 import json

@@ -27,7 +27,7 @@ Options:
   --repo DIR        repository root that refers_to is relative to (default: nearest .git, else guessed)
   --from DIR        where to start searching for the manifest (default: current directory)
 
-Pure standard library, Python 3.8+. Never writes anything (the self-test writes to a temp folder).
+Pure standard library, Python 3.14+. Never writes anything (the self-test writes to a temp folder).
 """
 import json
 import re

@@ -14,7 +14,7 @@ A playbook step that this script refuses does not run.
                                    applied fix notes; exit 1 on a miss
   speed.py --selftest              plant a defect per rule; exit 1 if one goes unseen
 
-Pure standard library, Python 3.8+. Reads only.
+Pure standard library, Python 3.14+. Reads only.
 """
 import json
 import re

@@ -17,7 +17,7 @@ Market pattern: tool guardrail with a tripwire (OpenAI Agents SDK), policy-as-co
 effect. A broken guard answers 'ask', never a silent pass (hook_wire.serve, guard=True).
 
 Modes:  (no args) hook · --selftest
-Pure standard library, Python 3.8+.
+Pure standard library, Python 3.14+.
 """
 import os
 import re

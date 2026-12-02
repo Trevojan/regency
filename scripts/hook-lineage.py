@@ -26,7 +26,7 @@ Market pattern: content-addressed state (fingerprints) + dependency invalidation
 and data-lineage answer to "which derived facts did this change make stale?".
 
 Modes:  (no args) hook · --selftest
-Pure standard library, Python 3.8+.
+Pure standard library, Python 3.14+.
 """
 import json
 import os

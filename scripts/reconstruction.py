@@ -21,7 +21,7 @@ Not measured: Bash reads (cat, sed, grep), Grep and Glob output, tool results, t
 cache. A Read that failed is not journalled.
 
 Modes:  report [--sessions N] [--top N] [--json] · --selftest          (each mode takes --repo DIR)
-Pure standard library (sqlite3), Python 3.8+.
+Pure standard library (sqlite3), Python 3.14+.
 """
 import argparse
 import collections

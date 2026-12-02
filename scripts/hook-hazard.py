@@ -31,7 +31,7 @@ Market pattern: human-in-the-loop approval of a specific tool call (LangGraph in
 approvals scoped by place and kind (policy-as-code allow lists).
 
 Modes:  (no args) hook · --selftest
-Pure standard library, Python 3.8+.
+Pure standard library, Python 3.14+.
 """
 import fnmatch
 import importlib.util

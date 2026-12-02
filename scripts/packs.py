@@ -30,7 +30,7 @@ Run
   python scripts/packs.py mcp <id> [--repo DIR] [--write --yes]
   python scripts/packs.py --selftest
 
-Without --yes every writing command prints its plan and writes nothing. Pure standard library, Python 3.8+.
+Without --yes every writing command prints its plan and writes nothing. Pure standard library, Python 3.14+.
 """
 import datetime
 import fnmatch

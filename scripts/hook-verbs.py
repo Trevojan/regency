@@ -27,7 +27,7 @@ instead of by inference; approvals scoped to one exact call and one pass, standi
 place and kind.
 
 Modes:  (no args) hook · --selftest · --table (print the verbs as parsed)
-Pure standard library, Python 3.8+.
+Pure standard library, Python 3.14+.
 """
 import importlib.util
 import os

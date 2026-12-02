@@ -22,7 +22,7 @@ never rewritten.
                                           current version in history.json; --check fails when one is missing
   migrate.py --selftest                   plant a defect per rule; exit 1 if one goes unseen
 
-The stamp is <guidelines>/.shortcuts/regency.json. Pure standard library, Python 3.8+.
+The stamp is <guidelines>/.shortcuts/regency.json. Pure standard library, Python 3.14+.
 """
 import datetime
 import hashlib

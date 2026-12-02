@@ -35,7 +35,7 @@ Brief checks (.ux/BRIEF.md)
   mapping   the severity table covers fix, ask, note, ok; the lifecycle table its five states
   catalogue every component the brief names has a contract in .components/README.md
 
-Pure standard library, Python 3.8+. `check` and `synced` read only.
+Pure standard library, Python 3.14+. `check` and `synced` read only.
 """
 import colorsys
 import datetime

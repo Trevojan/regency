@@ -16,7 +16,7 @@ Usage
   python scripts/install-automode.py --dest FILE  another settings file (default: ~/.claude/settings.json)
 
 Then: claude auto-mode config (the effective rules) and claude auto-mode critique (a review of them).
-Re-run after editing library/automode.json. Pure standard library, Python 3.8+.
+Re-run after editing library/automode.json. Pure standard library, Python 3.14+.
 """
 import json
 import sys

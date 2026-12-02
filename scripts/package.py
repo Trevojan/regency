@@ -15,7 +15,7 @@ Usage (from anywhere; the root is found relative to this file):
 
 Refuses to build when scripts/build.py --check reports generated files out of date.
 The archive is deterministic: the same folder gives the same bytes (fixed timestamps, sorted entries).
-Pure standard library, Python 3.8+. No absolute paths, no network.
+Pure standard library, Python 3.14+. No absolute paths, no network.
 """
 import argparse
 import hashlib

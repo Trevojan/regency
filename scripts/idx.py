@@ -27,7 +27,7 @@ written by scripts/shortcuts.py and hook-lineage.py, and a rebuild keeps it (lib
 
 Modes:  build [--guidelines-only] · update PATH · node PATH[:LINE] · get ID · governs PATH[:LINE] · cites REF
         · check · shortcuts [--write] · --selftest             (each mode takes --repo DIR)
-Pure standard library (sqlite3), Python 3.8+.
+Pure standard library (sqlite3), Python 3.14+.
 """
 import argparse
 import collections

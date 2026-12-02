@@ -26,7 +26,7 @@ Checks (library/conventions.md section 0, 11, 12, 13; library/ids.md)
             until the Regent ratifies); an OWNER entry with no folder (WARN) (library/subagents/ALIGNMENT.md)
 
 Every finding is one line, so a reader takes a slice instead of inferring the whole.
-Pure standard library, Python 3.8+. Reads only; writes nothing (the self-test writes to a temp dir).
+Pure standard library, Python 3.14+. Reads only; writes nothing (the self-test writes to a temp dir).
 """
 import hashlib
 import json

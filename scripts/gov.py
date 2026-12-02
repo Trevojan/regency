@@ -32,7 +32,7 @@ at least THRESHOLD times across at least UNITS distinct units within the last WI
 it ratifies nothing (conventions 1). The three numbers are proposals awaiting the Regent.
 
 Modes:  header ... · check FILE|- · queue · fit · recur · --selftest
-Pure standard library, Python 3.8+.
+Pure standard library, Python 3.14+.
 """
 import argparse
 import collections

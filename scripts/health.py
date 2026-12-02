@@ -37,7 +37,7 @@ Runners
   --selftest     plants one defect per rule and proves each is caught
 
 Levels: FAIL (exit 1) · WARN · STALE (waits for the Regent) · UNCHECKED (not reachable from this surface)
-· AOK (ratified) · OK · INFO. Pure standard library, Python 3.8+.
+· AOK (ratified) · OK · INFO. Pure standard library, Python 3.14+.
 """
 import argparse
 import ast

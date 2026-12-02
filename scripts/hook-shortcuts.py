@@ -10,7 +10,7 @@ so only the index file itself is hashed, and only when the block was rewritten.
 A recorder: never blocks, never answers, errors go to stderr only (hook_wire.serve).
 
 Modes:  (no args) hook · --selftest
-Pure standard library, Python 3.8+.
+Pure standard library, Python 3.14+.
 """
 import os
 import sys

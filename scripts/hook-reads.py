@@ -14,7 +14,7 @@ gains the column on the next write; its older rows keep b0 empty.
 A recorder: never blocks, never answers, errors go to stderr only (hook_wire.serve). Wired async.
 
 Modes:  (no args) hook · --selftest
-Pure standard library, Python 3.8+.
+Pure standard library, Python 3.14+.
 """
 import hashlib
 import os

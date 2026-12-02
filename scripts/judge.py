@@ -36,7 +36,7 @@ Modes:
   revoke <id> [--repo DIR]                remove one grant (narrowing needs nobody)
   ratify [--yes] [--repo DIR]             without --yes: the review of each STALE store; with it: record them
   --selftest
-Pure standard library, Python 3.8+.
+Pure standard library, Python 3.14+.
 """
 import fnmatch
 import hashlib

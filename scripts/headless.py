@@ -21,7 +21,7 @@ Material piped on stdin is appended to a model route's prompt. The prompt always
 the preamble in a temp file, so no free text passes through a shell or a .cmd shim.
 
 Exit codes: the route's own; 2 usage, unknown route or broken table; 3 refused route.
-Pure standard library, Python 3.8+. Writes nothing but one temp file per model run.
+Pure standard library, Python 3.14+. Writes nothing but one temp file per model run.
 """
 import copy
 import json
