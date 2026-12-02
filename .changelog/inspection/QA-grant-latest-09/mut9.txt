@@ -1,0 +1,77 @@
+== N26m backtracking bash reading restored (one [\s\S]* per '*', fullmatch)
+   hook-hazard selftest: 388/389 ok
+      MISS a glob with many wildcards answers inside the deadline: rm -rf v/*a*a*a*a*a*b -> allow in 18.22 s
+== K13 bracket: a range not run (ends only)
+   hook-hazard selftest: 388/389 ok
+      MISS a range that holds the dot asks at the root: rm -rf [#-0]git
+== T1 picks: no deadline check per name
+   hook-hazard selftest: 388/389 ok
+      MISS a glob's reading stops at the deadline between two names
+== T2 picker: no deadline check before the read
+   hook-hazard selftest: 388/389 ok
+      MISS a glob is not read once the line's deadline has passed
+== T3 picker: no PART_READ cap
+   hook-hazard selftest: 388/389 ok
+      MISS a glob part longer than 4096 characters is not read, so the act asks: rm -rf src/[[[...
+== T4 bracket: no dead-end memo
+   hook-hazard selftest: 388/389 ok
+      MISS a glob part of 4095 characters is read once, inside the deadline: rm -rf src/[[:[[:... -> ask in 5.49 s
+== T5 own_git: out of time reads as not reaching (toward allow)
+   hook-hazard selftest: 388/389 ok
+      MISS a glob on the root the reader has no time left to read asks: rm -f x*
+== T6 reached: out of time reads as nothing found (toward allow)
+   hook-hazard selftest: 388/389 ok
+      MISS a glob part longer than 4096 characters is not read, so the act asks: rm -rf src/[[[...
+== T7 bash_matches: middle run only at its start (narrower)
+   hook-hazard selftest: 389/389 ok
+== T8 bash_matches: need >= len (narrower)
+   hook-hazard selftest: 384/389 ok
+      MISS a glob on the root whose bracket bash reads as matching the .git asks: rm -rf .[[=g=]]it
+      MISS a range that holds the dot asks at the root: rm -rf [#-0]git
+      MISS a glob on the root that could match the .git under dotglob, GLOBIGNORE or globstar asks: rm -rf [.]git
+      MISS a glob on the root that could match the .git under dotglob, GLOBIGNORE or globstar asks: rm -rf ????
+      MISS the Judge proposes the repository's own .git as a place of its own, and granting that covers the act: rm -rf [.]git
+== T9 bash_matches: head not checked (wider)
+   hook-hazard selftest: 385/389 ok
+      MISS and a removal that reaches no repository below stays covered: rm -rf build*
+      MISS and a bracket that leaves the clone out stays covered: rm -rf vendor/[!l]*
+      MISS and a glob that no glob option brings to the .git stays covered: rm -rf [!.]*
+      MISS and a glob that no glob option brings to the .git stays covered: rm -rf [^.]*
+== T10 bash_matches: tail anywhere after (wider)
+   hook-hazard selftest: 389/389 ok
+== T11 bash_matches: tail at start (narrower)
+   hook-hazard selftest: 389/389 ok
+== T12 bash_matches: always False (bash half gone)
+   hook-hazard selftest: 367/389 ok
+      MISS a glob whose bracket bash reads otherwise than fnmatch reaches the clone bash picks: rm -rf vendor/[^x]*
+      MISS a glob whose bracket bash reads otherwise than fnmatch reaches the clone bash picks: rm -rf vendor/[[:alpha:]]*
+      MISS rm -rf .[^.]* at the root asks
+      MISS a glob on the root whose bracket bash reads as matching the .git asks: rm -rf * .[^.]*
+      MISS a glob on the root whose bracket bash reads as matching the .git asks: rm -rf .[[:alpha:]]*
+      MISS a glob on the root whose bracket bash reads as matching the .git asks: rm -rf .[[=g=]]it
+      MISS a range that holds the dot asks at the root: rm -rf [#-0]git
+      MISS a glob on the root that could match the .git under dotglob, GLOBIGNORE or globstar asks: rm -rf *
+      MISS a glob on the root that could match the .git under dotglob, GLOBIGNORE or globstar asks: shopt -s dotglob; rm -rf *
+      MISS a glob on the root that could match the .git under dotglob, GLOBIGNORE or globstar asks: shopt -s dotglob && rm -rf *
+      MISS a glob on the root that could match the .git under dotglob, GLOBIGNORE or globstar asks: GLOBIGNORE=x; rm -rf *
+      MISS a glob on the root that could match the .git under dotglob, GLOBIGNORE or globstar asks: shopt -s globstar dotglob; rm -rf **
+      MISS a glob on the root that could match the .git under dotglob, GLOBIGNORE or globstar asks: rm -rf [.]git
+      MISS a glob on the root that could match the .git under dotglob, GLOBIGNORE or globstar asks: rm -rf ????
+      MISS a glob on the root that could match the .git under dotglob, GLOBIGNORE or globstar asks: rm -rf */objects
+      MISS a glob on the root that could match the .git under dotglob, GLOBIGNORE or globstar asks: find * -delete
+      MISS a glob on the root that could match the .git under dotglob, GLOBIGNORE or globstar asks: cd src && rm -rf ../*
+      MISS the Judge proposes the repository's own .git as a place of its own, and granting that covers the act: rm -rf *
+      MISS the Judge proposes the repository's own .git as a place of its own, and granting that covers the act: rm -rf .[^.]*
+      MISS the Judge proposes the repository's own .git as a place of its own, and granting that covers the act: shopt -s dotglob; rm -rf *
+      MISS the Judge proposes the repository's own .git as a place of its own, and granting that covers the act: rm -rf [.]git
+      MISS a glob on the root that could match the .git under dotglob, GLOBIGNORE or globstar asks, a .git file too: rm -rf *
+== T13 bash_matches: middle search unbounded on the right (wider)
+   hook-hazard selftest: 389/389 ok
+== T14 bash_pattern: '?' read as nothing (narrower)
+   hook-hazard selftest: 388/389 ok
+      MISS a glob on the root that could match the .git under dotglob, GLOBIGNORE or globstar asks: rm -rf ????
+== T15 in_time never raises
+   hook-hazard selftest: 386/389 ok
+      MISS a glob on the root the reader has no time left to read asks: rm -f x*
+      MISS a glob is not read once the line's deadline has passed
+      MISS a glob's reading stops at the deadline between two names
