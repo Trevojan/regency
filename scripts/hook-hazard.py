@@ -333,57 +333,114 @@ def clean_args(rest):
     return forced, paths
 
 
+class OutOfTime(Exception):
+    """The line's deadline passed, or a glob's part is longer than the reader reads, before a glob was read: the glob places
+    nothing, so no grant covers the act (QA-grant-latest-08 N26)."""
+
+
+def in_time(deadline):
+    """Raise OutOfTime once the line's deadline has passed (None: no deadline)."""
+    if deadline is not None and time.monotonic() > deadline:
+        raise OutOfTime
+
+
+PART_READ = 4096  # the longest glob part read, in characters: past it fnmatch's own reading of it may outrun the deadline
+
+
 def reached(written, here, root, deadline=None, bare=False):
     """The repositories nested in this one below the folders a recursive removal names (the Regent, 2026-11-23): each a
     place of its own, outside '**' and every relative glob; bare: only the bare ones, as git clean's single -f reaches them
     (judge.repositories_below). A glob reaches the folders its first wildcard part picks (picker), dot names only when that
-    part opens with a dot. A None is a search that ran out of time."""
+    part opens with a dot. A None is a search, or a glob's reading, that ran out of time."""
     out = []
     for a in written:
         p = resolve(a, here)
         if p is None or root is None:
             continue
-        found = judge.repositories_below(p, root, picker(a), deadline, bare)
+        try:
+            found = judge.repositories_below(p, root, picker(a, deadline=deadline), deadline, bare)
+        except OutOfTime:
+            found = None
         out += [None] if found is None else found
     return out
 
 
-def picker(written, dot=False):
+def picker(written, dot=False, deadline=None):
     """Which entries of its folder a glob names: those its first wildcard part matches as bash reads it (bash_pattern) or as
     fnmatch does, whichever picks more, dot names only when that part opens with a dot, as bash expands it with no glob
     option set; dot: a wildcard matches a leading dot too, in bash's reading, as under dotglob, GLOBIGNORE or globstar.
-    None for a path that is no glob."""
+    None for a path that is no glob. The line's deadline is checked before the part is read and before each entry is
+    matched, and a part longer than PART_READ is not read: either raises OutOfTime."""
     if not GLOB.search(written):
         return None
     part = glob_parts(written)[1]
+    in_time(deadline)
+    if len(part) > PART_READ:
+        raise OutOfTime
     bash = bash_pattern(part)
 
     def picks(entry):
+        in_time(deadline)
         plain = part[:1] == "." or entry[:1] != "."
-        return bool((plain or dot) and bash.fullmatch(entry)) or (plain and fnmatch.fnmatchcase(entry, part))
+        return bool((plain or dot) and bash_matches(bash, entry)) or (plain and fnmatch.fnmatchcase(entry, part))
     return picks
 
 
 def bash_pattern(part):
-    """bash's own reading of one glob part, the leading dot aside, as a pattern: '*' any run, '?' any one character, a
-    bracket as bracket() reads it, every other character itself."""
-    out, index = [], 0
+    """bash's own reading of one glob part, the leading dot aside: (its runs between two '*', each the pattern of as many
+    characters as it holds, with that number; how many characters they need in all). In a run, '?' is any one character, a
+    bracket is read as bracket() reads it, and any other character is itself. Read in one pass over the part (bracket's dead
+    ends shared), each run made once for every name it is matched against."""
+    runs, run, index, dead = [], [], 0, set()
     while index < len(part):
-        found = bracket(part, index) if part[index] == "[" else None
-        piece, index = found or ({"*": r"[\s\S]*", "?": r"[\s\S]"}.get(part[index], re.escape(part[index])), index + 1)
-        out.append(piece)
-    return re.compile("".join(out))
+        if part[index] == "*":
+            runs.append(run)
+            run, index = [], index + 1
+            continue
+        found = bracket(part, index, dead) if part[index] == "[" else None
+        piece, index = found or ({"?": r"[\s\S]"}.get(part[index], re.escape(part[index])), index + 1)
+        run.append(piece)
+    runs.append(run)
+    return [(re.compile("".join(run)), len(run)) for run in runs], sum(map(len, runs))
 
 
-def bracket(part, start):
+def bash_matches(reading, entry):
+    """Whether bash's reading of a glob part (bash_pattern) matches the whole name, with no backtracking (QA-grant-latest-08
+    N26): the run before the first '*' at its start, the run after the last at its end, and each run between at the first
+    place it fits after the run before. Each run matches a fixed number of characters, so no later place fits where the
+    first does not."""
+    runs, need = reading
+    if need > len(entry):
+        return False
+    if len(runs) == 1:
+        return bool(runs[0][0].fullmatch(entry))
+    (head, start), (tail, width) = runs[0], runs[-1]
+    end = len(entry) - width
+    if not head.match(entry):
+        return False
+    for pattern, _ in runs[1:-1]:
+        found = pattern.search(entry, start, end)
+        if not found:
+            return False
+        start = found.end()
+    return bool(tail.match(entry, end))
+
+
+def bracket(part, start, dead=None):
     """bash's reading of the bracket that opens at start: (the pattern of the one character it matches, where it ends), or
     None when no ']' closes it and the '[' is itself. '!' or '^' first negates; a ']' first is one of its members; a range
     runs by code point. A class ([:alpha:]), an equivalence class ([=a=]), a collating symbol ([.a.]) or a range whose ends
-    are reversed makes it any one character, negated or not: read wider than bash, never narrower."""
+    are reversed makes it any one character, negated or not: read wider than bash, never narrower. dead: the places past a
+    bracket's first member from which an earlier reading found no ']' to the end; a reading that comes to one ends there
+    too, so the part is read once (QA-grant-latest-08 N26)."""
+    dead = set() if dead is None else dead
     negate = part[start + 1:start + 2] in ("!", "^")
     first = index = start + 1 + negate
-    members, wide = [], False
+    members, wide, passed = [], False, []
     while index < len(part):
+        if index > first and index in dead:
+            break
+        passed += [index] if index > first else []
         if part[index] == "]" and index > first:
             return (r"[\s\S]" if wide else f"[{'^' if negate else ''}{''.join(members)}]"), index + 1
         opening = part[index:index + 2]
@@ -398,21 +455,29 @@ def bracket(part, start):
         else:
             members.append(re.escape(part[index]))
             index += 1
+    dead.update(passed)
     return None
 
 
-def own_git(written, here, root, whole):
+def own_git(written, here, root, whole, deadline=None):
     """The repository's own .git, a place of its own, when a removal reaches it from above (the Regent, 2026-11-25): a glob
     on the root whose first wildcard part could match '.git' names it (or a path in it), and a recursive removal (whole)
     that names the root goes through it. The agents' shell may set dotglob, GLOBIGNORE or globstar, and no hook sees an
     option set outside the line, so the part is read as under them: '*' reaches it. A path written on it or in it is placed
-    by judge.relative. git clean never removes it."""
+    by judge.relative. git clean never removes it. A glob the reader cannot read in time leaves a None (picker)."""
     out = []
     for a in written:
-        p, pick = resolve(a, here), picker(a, dot=True)
-        reaches = whole if pick is None else pick(judge.GIT)
-        if reaches and p is not None and root is not None:
-            out += judge.own_git_below(p, root)
+        p = resolve(a, here)
+        below = judge.own_git_below(p, root) if p is not None and root is not None else []
+        if not below:
+            continue
+        try:
+            pick = picker(a, dot=True, deadline=deadline)
+            reaches = whole if pick is None else pick(judge.GIT)
+        except OutOfTime:
+            out.append(None)
+            continue
+        out += below if reaches else []
     return out
 
 
@@ -453,11 +518,11 @@ def act_paths(kind, label, w, here, root=None, deadline=None):
     if cmd in RM_COMMANDS:
         written, deep = operands(args), recursive(cmd, args)
         return ([resolve(a, here) for a in written] + reached(written if deep else [], here, root, deadline)
-                + own_git(written, here, root, deep) or [None])
+                + own_git(written, here, root, deep, deadline) or [None])
     if cmd == "find":
         stop = next((i for i, a in enumerate(args) if a.startswith(("-", "!"))), len(args))
         return (([resolve(a, here) for a in args[:stop]] or [here]) + reached(args[:stop] or ["."], here, root, deadline)
-                + own_git(args[:stop] or ["."], here, root, True))
+                + own_git(args[:stop] or ["."], here, root, True, deadline))
     if cmd != "git":
         return []
     where = git_folder(args, here)
@@ -854,6 +919,7 @@ def selftest():
         cases.append(("no grant covers it" in reason(out) and "proposes" not in reason(out), "and it says so, proposing no grant that would not cover it"))
         cases += repository_edge_cases(tmp, root, ev, verdict, reason)
         cases += own_git_cases(tmp, ev, verdict, reason)
+        cases += glob_reading_cases(tmp, ev, verdict, reason)
         grant("delete ** -- everything", sid="s4")
         cases.append((verdict(respond(ev("PreToolUse", "psql -c 'DROP TABLE users'", sid="s4"))) == "ask"
                       and verdict(respond(ev("PreToolUse", "sudo apt-get install jq", sid="s4"))) == "ask"
@@ -1039,6 +1105,8 @@ def own_git_cases(tmp, ev, verdict, reason):
     for cmd in ("rm -rf * .[^.]*", "rm -rf .[[:alpha:]]*", "rm -rf .[[=g=]]it", "rm -rf .[!]]it", "rm -rf .[!z-a]it"):
         cases.append((verdict(respond(ev("PreToolUse", cmd, sid="s10", cwd=own))) == "ask",
                       f"a glob on the root whose bracket bash reads as matching the .git asks: {cmd}"))
+    cases.append((verdict(respond(ev("PreToolUse", "rm -rf [#-0]git", sid="s10", cwd=own))) == "ask",
+                  "a range that holds the dot asks at the root: rm -rf [#-0]git"))  # QA-grant-latest-08 K13
     for cmd in ("rm -rf *", "shopt -s dotglob; rm -rf *", "shopt -s dotglob && rm -rf *", "GLOBIGNORE=x; rm -rf *",
                 "shopt -s globstar dotglob; rm -rf **", "rm -rf [.]git", "rm -rf ????", "rm -rf */objects", "find * -delete",
                 "cd src && rm -rf ../*"):
@@ -1075,6 +1143,53 @@ def own_git_cases(tmp, ev, verdict, reason):
     for cmd in ("rm -rf g/objects", "rm -rf g/"):
         cases.append((verdict(respond(ev("PreToolUse", cmd, sid="s10", cwd=own))) == "ask",
                       f"a removal through a link inside the repository to its .git asks: {cmd}"))
+    return cases
+
+
+def glob_reading_cases(tmp, ev, verdict, reason):
+    """A glob's part is read inside the line's deadline, whatever the glob (the Regent, 2026-12-02, QA-grant-latest-08 N26):
+    bash's reading of it does not backtrack, a long part is read once, a part longer than PART_READ is not read, and a reading
+    the deadline stops places nothing, so the act asks. wide/v holds one folder named 120 x 'a', a repository of its own."""
+    wide = wire.build_fixture(Path(tmp) / "wide")
+    (wide / "v" / ("a" * 120) / ".git").mkdir(parents=True)
+    (wide / "src" / "f").mkdir(parents=True)
+    judge.record(ev("x", "", sid="s12"), wide, "delete ** -- this repository", "Regent: message")
+
+    def timed(cmd):
+        start = time.monotonic()
+        out = respond(ev("PreToolUse", cmd, sid="s12", cwd=wide))
+        return verdict(out), time.monotonic() - start, reason(out)
+
+    cases = []
+    got, spent, _ = timed("rm -rf v/*a*a*a*a*a*b")
+    cases.append((got == "allow" and spent < judge.WALK_SECONDS and timed("rm -rf v/*a*a*a*a*a")[0] == "ask",
+                  f"a glob with many wildcards answers inside the deadline: rm -rf v/*a*a*a*a*a*b -> {got} in {spent:.2f} s"))
+    long_part = "[[:" * (PART_READ // 3)
+    got, spent, _ = timed(f"rm -rf src/{long_part}")
+    cases.append((got == "allow" and spent < judge.WALK_SECONDS,
+                  f"a glob part of {len(long_part)} characters is read once, inside the deadline: rm -rf src/[[:[[:... -> {got} in {spent:.2f} s"))
+    got, _, why = timed(f"rm -rf src/{'[' * (PART_READ + 1)}")
+    cases.append((got == "ask" and "No script can tell" in why,
+                  f"a glob part longer than {PART_READ} characters is not read, so the act asks: rm -rf src/[[[..."))
+    budget, judge.WALK_SECONDS = judge.WALK_SECONDS, -1.0
+    got, _, why = timed("rm -f x*")
+    judge.WALK_SECONDS = budget
+    cases.append((got == "ask" and "No script can tell" in why,
+                  "a glob on the root the reader has no time left to read asks: rm -f x*"))
+    try:
+        picker("v/x*", deadline=time.monotonic() - 1)
+        unread = False
+    except OutOfTime:
+        unread = True
+    cases.append((unread, "a glob is not read once the line's deadline has passed"))
+    pick = picker("v/x*", deadline=time.monotonic() + 0.05)
+    time.sleep(0.06)
+    try:
+        pick("x")
+        stopped = False
+    except OutOfTime:
+        stopped = True
+    cases.append((stopped, "a glob's reading stops at the deadline between two names"))
     return cases
 
 

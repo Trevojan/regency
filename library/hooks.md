@@ -150,12 +150,15 @@ repository's text (N3); a link that stays inside, matched as written (N4); a lin
 are cut at the parenthesis), PowerShell's own reading of a `..` in a path, and git's `--recurse-submodules`, which
 reaches nested repositories with no removal.
 
-The search below a folder follows no link, enters no `.git`, and stops after 3 seconds, one deadline for the whole line;
-a search that runs out places nothing, so the act asks. Measured, not promised (QA-grant-latest-06, end to end on one
-Linux machine with a warm cache): 0.62–0.70 s over 26,064 folders and 208,512 files, 0.80–0.88 s over one folder of
-1,000,000 files, and past 3 seconds over 150,000 folders and 1,500,000 files, where `git clean -fdx` at the root asks
-under `delete **`. A slower machine, a cold cache or a network file system reaches the deadline on a smaller tree: more
-prompts, no act let through.
+The search below a folder follows no link and enters no `.git`. It and the reading of a glob's part share one deadline
+for the whole line, 3 seconds from when the hook starts on the line, checked before each folder is listed, before each
+part is read and before each name is matched against it; what runs between two checks (listing one folder, reading one
+part, matching one name) runs on past it. bash's reading of a part does not backtrack, and a part longer than 4,096
+characters is not read. A search or a reading that runs out, and a part too long to read, place nothing, so the act
+asks. Measured, not promised (QA-grant-latest-06, end to end on one Linux machine with a warm cache): 0.62–0.70 s over
+26,064 folders and 208,512 files, 0.80–0.88 s over one folder of 1,000,000 files, and past 3 seconds over 150,000
+folders and 1,500,000 files, where `git clean -fdx` at the root asks under `delete **`. A slower machine, a cold cache or
+a network file system reaches the deadline on a smaller tree: more prompts, no act let through.
 
 **Where the cloud verb sits.** `kubectl`, `helm`, `terraform`, `gsutil`, `bq` and the other single-verb
 CLIs: the first word after the command. `aws`: the second (`aws <service> <operation>`, where

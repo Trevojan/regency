@@ -92,7 +92,8 @@ never narrower; `fnmatch` reads `[^…]` as a set holding `^`. So under `dotglob
 folder the wildcard picks, and a repository nested in it is not seen: `rm -rf src/*` stays covered over
 `src/.cache/clone` (the root's own `.git` is read under them, above). The search below follows no link, enters no `.git`,
 passes a folder the hook's user cannot read, which a removal run as that user cannot go below either (one under `sudo`
-can: N16), and ends at each repository it finds; one that runs past 3 seconds places nothing, so the act asks.
+can: N16), and ends at each repository it finds; one that runs past the line's 3 seconds places nothing, so the act asks,
+as does a glob whose part is not read by then or is longer than 4,096 characters (`library/hooks.md` §2).
 `judge.py check delete` looks below the paths it is given the same way, the root's `.git` included, and reads a glob as
 a plain name: it answers for what a shell expanded, not as the guard reads the glob.
 
