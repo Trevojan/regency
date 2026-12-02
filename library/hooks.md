@@ -135,14 +135,20 @@ glob stop short of a place a link leads out to, of a repository nested in the wo
 `.git`, or `HEAD`, `objects` and `refs`) and of the repository's own `.git`. A recursive removal (`rm -r`, `find`,
 `Remove-Item -Recurse`, `rd /s`, `del /s`, `git clean -ff`) also reaches every repository nested below a folder it names
 (the Regent, 2026-11-23), and the `.git` when it names the root (the Regent, 2026-11-25); `git clean -f` reaches every
-bare repository there, as git reads one, and git clean never the `.git`. Such a place asks unless an absolute glob names
-it; a folder no script can know (`cd "$X"`, a `popd`, `--git-dir`, `--work-tree`) is covered by no grant. The rule, and
-each place where this reader reads less or more than bash and git do, is `library/judge.md` §2: physical mode turned on
-by a form it does not read, or off by a `set +P` bash does not run (N17); git clean's pathspec magic and git's own
-wildcards (N19); a `.git` file git does not read (N20); a glob's bracket (N15) and a link its wildcard matches; a folder
-only shaped like a bare repository (N9, N14); a `..` that climbs out of the repository's text (N3); a link that stays
-inside, matched as written (N4); a link or repository the line itself makes (R6). Not read either: PowerShell's own reading
-of a `..` in a path, and git's `--recurse-submodules`, which reaches nested repositories with no removal.
+bare repository there, as git reads one, and git clean never the `.git`. The agents' shell may set `dotglob`,
+`GLOBIGNORE` or `globstar`, and a hook cannot see an option set outside the line, so every removal whose glob on the root
+could reach the `.git` under any of them reaches it too, `rm -rf *` included (the Regent, 2026-11-25). Such a place asks
+unless an absolute glob names it; a folder no script can know (`cd "$X"`, a `popd`, `--git-dir`, `--work-tree`) is
+covered by no grant. The rule, and the places known where this reader reads less or more than bash and git do, are in
+`library/judge.md` §2: physical mode turned on by a form it does not read, or off by a `set +P` bash does not run (N17);
+git clean's pathspec magic and git's own wildcards (N19); a `.git` file git does not read (N20); a glob's first wildcard
+part read wider than bash (a bracket holding a class, `fnmatch`'s `[^…]`) and the rest of it not read; a dot folder a
+glob's wildcard picks under `dotglob` or `GLOBIGNORE`, which the search below skips, with any repository nested in it; a
+link a glob's wildcard matches; a folder only shaped like a bare repository (N9, N14); a `..` that climbs out of the
+repository's text (N3); a link that stays inside, matched as written (N4); a link or repository the line itself makes
+(R6). Not read either: the glob options `nocaseglob` (`.G*` reaches the `.git` under it) and `extglob` (`!(…)` and `@(…)`
+are cut at the parenthesis), PowerShell's own reading of a `..` in a path, and git's `--recurse-submodules`, which
+reaches nested repositories with no removal.
 
 The search below a folder follows no link, enters no `.git`, and stops after 3 seconds, one deadline for the whole line;
 a search that runs out places nothing, so the act asks. Measured, not promised (QA-grant-latest-06, end to end on one

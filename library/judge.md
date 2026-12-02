@@ -54,12 +54,19 @@ folder below the root that holds its own `.git` (a clone, a submodule) or holds 
 plain folder shaped like a bare repository also does (N9). A path that lands inside is matched as written, not where a
 link inside leads (N4). **`**` stops short of the repository's own `.git`** (the Regent, 2026-11-25): a removal that
 names it, names a path on it or in it, or reaches it from the root above (`rm -rf .git`, `rm -f .git/index.lock`,
-`rm -rf .`, `find .` whatever its tests, a glob on the root whose wildcard part matches `.git`, such as `.*`) asks under
+`rm -rf .`, `find .` whatever its tests, a glob on the root whose first wildcard part could match `.git`) asks under
 `**` and under every relative glob, `.git/**` included, as one that reaches a nested repository does, and the Judge
-proposes the `.git`, or the path in it, as an absolute place, so the Regent can grant it by name. git clean never removes
-it. A git act run inside it is read as run in this repository, a submodule's git folder under `.git/modules/` included,
-though git reads that folder as the submodule's own repository. A path that lands outside reads as the absolute place it
-lands, so `**` and every relative glob stop short of it, an absolute glob may name it, and the Judge proposes that place.
+proposes the `.git`, or the path in it, as an absolute place, so the Regent can grant it by name. **Glob options** (the
+Regent, 2026-11-25): the agents' shell may set `dotglob`, `GLOBIGNORE` or `globstar`, and a hook cannot see an option set
+outside the line, so every removal whose glob on the root could reach the `.git` under any of them asks, whether or not
+the line sets one. There the first wildcard part is read as bash reads it (below), with a wildcard matching the leading
+dot too, and the rest of the glob is not read: `*`, `[.]git`, `.*`, `.[^.]*`, `.[[:alpha:]]*`, `????`, `*/objects` and
+`*/build` reach it; `build*`, `*.log`, `[!.]*` and `[^.]*` do not. Not read: `nocaseglob`, under which `.G*` reaches the
+`.git`, and `extglob`, whose `!(…)` and `@(…)` the reader cuts at the parenthesis (`rm -rf !(src)` reads as the removal
+of a file named `!`). git clean never removes the `.git`. A git act run inside it is read as run in this repository, a
+submodule's git folder under `.git/modules/` included, though git reads that folder as the submodule's own repository. A
+path that lands outside reads as the absolute place it lands, so `**` and every relative glob stop short of it, an
+absolute glob may name it, and the Judge proposes that place.
 A path written outside the repository is read as written. A git act is judged where it runs, through its `-C` too: in the
 repository git finds from there, so `**` and every relative glob stop at this repository and a nested one is another.
 
@@ -77,12 +84,17 @@ each read as a folder: the pattern of `-e` or `--exclude`, glued on or in the ne
 where git runs, and neither that pattern nor `-d` narrows it. git's pathspec magic (`:!…`, `:^…`, `:(exclude)…`, `:/`)
 is read as a folder that does not exist, and git's own wildcards, which match across `/`, as a shell glob on one level,
 so the search finds less than git removes, and such a git clean can remove a nested clone or a bare repository under
-`**` (N19). A glob reaches the entries its first wildcard part matches, dot names only when that part opens with a dot,
-matched by Python's `fnmatch`: `[!…]` as bash reads it, `[^…]` as a literal `^`, which bash reads as `[!…]`, so the
-search can skip a folder bash picks (N15). The search below follows no link, enters no `.git`, passes a folder the
-hook's user cannot read, which a removal run as that user cannot go below either (one under `sudo` can: N16), and ends
-at each repository it finds; one that runs past 3 seconds places nothing, so the act asks. `judge.py check delete` looks
-below its paths the same way, the root's `.git` included.
+`**` (N19). A glob reaches the entries its first wildcard part picks, a dot name only when that part opens with a dot,
+as bash expands it with no glob option set. The part is read both as bash reads it and as Python's `fnmatch` does, and an
+entry either reading picks is picked: bash's reading negates `[!…]` and `[^…]`, runs a range by code point, and reads a
+bracket holding a class (`[[:alpha:]]`), `[=…=]`, `[.….]` or a reversed range as any one character, wider than bash and
+never narrower; `fnmatch` reads `[^…]` as a set holding `^`. So under `dotglob` or `GLOBIGNORE` the search skips a dot
+folder the wildcard picks, and a repository nested in it is not seen: `rm -rf src/*` stays covered over
+`src/.cache/clone` (the root's own `.git` is read under them, above). The search below follows no link, enters no `.git`,
+passes a folder the hook's user cannot read, which a removal run as that user cannot go below either (one under `sudo`
+can: N16), and ends at each repository it finds; one that runs past 3 seconds places nothing, so the act asks.
+`judge.py check delete` looks below the paths it is given the same way, the root's `.git` included, and reads a glob as
+a plain name: it answers for what a shell expanded, not as the guard reads the glob.
 
 A path no script can place is covered by no grant, `**` included: `"$d"`, `$( )`, backticks, `xargs`, `env -C`, `GIT_DIR`,
 `GIT_WORK_TREE`, `core.worktree`, a `cd` to an unknown place or after `( )`, a git act in a folder no script can know

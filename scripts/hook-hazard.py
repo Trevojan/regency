@@ -15,9 +15,9 @@ PreToolUse   classify every command segment:
              A 'cd' earlier in the chain moves where later paths resolve, as bash moves it (logically, until the line
              turns physical mode on: set -P, set -o physical). A recursive removal also names every repository nested
              below the folders it names (git clean's single -f, the bare ones), and the repository's own .git when it
-             names the root; a path on or in that .git is a place of its own (git clean never). A grant opens only what
-             this reader can place: a path or a folder no script can know ("$d", $( ), GIT_DIR, xargs) is covered by no
-             grant, '**' included.
+             names the root, as does a glob on the root that could match it under dotglob, GLOBIGNORE or globstar; a path
+             on or in that .git is a place of its own (git clean never). A grant opens only what this reader can place:
+             a path or a folder no script can know ("$d", $( ), GIT_DIR, xargs) is covered by no grant, '**' included.
 
 It reads text, so what it does not read it does not ask about: an alias, a script, a word a substitution prints.
 
@@ -336,8 +336,8 @@ def clean_args(rest):
 def reached(written, here, root, deadline=None, bare=False):
     """The repositories nested in this one below the folders a recursive removal names (the Regent, 2026-11-23): each a
     place of its own, outside '**' and every relative glob; bare: only the bare ones, as git clean's single -f reaches them
-    (judge.repositories_below). A glob reaches the folders its wildcard part matches, dot names only when that part opens
-    with a dot, as a shell expands it. A None is a search that ran out of time."""
+    (judge.repositories_below). A glob reaches the folders its first wildcard part picks (picker), dot names only when that
+    part opens with a dot. A None is a search that ran out of time."""
     out = []
     for a in written:
         p = resolve(a, here)
@@ -348,22 +348,68 @@ def reached(written, here, root, deadline=None, bare=False):
     return out
 
 
-def picker(written):
-    """Which entries of its folder a glob names: those its first wildcard part matches, dot names only when that part opens
-    with a dot, as a shell expands it; None for a path that is no glob."""
+def picker(written, dot=False):
+    """Which entries of its folder a glob names: those its first wildcard part matches as bash reads it (bash_pattern) or as
+    fnmatch does, whichever picks more, dot names only when that part opens with a dot, as bash expands it with no glob
+    option set; dot: a wildcard matches a leading dot too, in bash's reading, as under dotglob, GLOBIGNORE or globstar.
+    None for a path that is no glob."""
     if not GLOB.search(written):
         return None
     part = glob_parts(written)[1]
-    return lambda entry: fnmatch.fnmatchcase(entry, part) and (part[:1] == "." or entry[:1] != ".")
+    bash = bash_pattern(part)
+
+    def picks(entry):
+        plain = part[:1] == "." or entry[:1] != "."
+        return bool((plain or dot) and bash.fullmatch(entry)) or (plain and fnmatch.fnmatchcase(entry, part))
+    return picks
+
+
+def bash_pattern(part):
+    """bash's own reading of one glob part, the leading dot aside, as a pattern: '*' any run, '?' any one character, a
+    bracket as bracket() reads it, every other character itself."""
+    out, index = [], 0
+    while index < len(part):
+        found = bracket(part, index) if part[index] == "[" else None
+        piece, index = found or ({"*": r"[\s\S]*", "?": r"[\s\S]"}.get(part[index], re.escape(part[index])), index + 1)
+        out.append(piece)
+    return re.compile("".join(out))
+
+
+def bracket(part, start):
+    """bash's reading of the bracket that opens at start: (the pattern of the one character it matches, where it ends), or
+    None when no ']' closes it and the '[' is itself. '!' or '^' first negates; a ']' first is one of its members; a range
+    runs by code point. A class ([:alpha:]), an equivalence class ([=a=]), a collating symbol ([.a.]) or a range whose ends
+    are reversed makes it any one character, negated or not: read wider than bash, never narrower."""
+    negate = part[start + 1:start + 2] in ("!", "^")
+    first = index = start + 1 + negate
+    members, wide = [], False
+    while index < len(part):
+        if part[index] == "]" and index > first:
+            return (r"[\s\S]" if wide else f"[{'^' if negate else ''}{''.join(members)}]"), index + 1
+        opening = part[index:index + 2]
+        close = part.find(opening[1:] + "]", index + 2) if opening in ("[:", "[=", "[.") else -1
+        if close != -1:
+            wide, index = True, close + 2
+        elif part[index + 1:index + 2] == "-" and part[index + 2:index + 3] not in ("", "]"):
+            low, high = part[index], part[index + 2]
+            wide = wide or low > high
+            members.append(f"{re.escape(low)}-{re.escape(high)}" if low <= high else "")
+            index += 3
+        else:
+            members.append(re.escape(part[index]))
+            index += 1
+    return None
 
 
 def own_git(written, here, root, whole):
     """The repository's own .git, a place of its own, when a removal reaches it from above (the Regent, 2026-11-25): a glob
-    on the root whose wildcard part matches '.git' names it (or a path in it), and a recursive removal (whole) that names
-    the root goes through it. A path written on it or in it is placed by judge.relative. git clean never removes it."""
+    on the root whose first wildcard part could match '.git' names it (or a path in it), and a recursive removal (whole)
+    that names the root goes through it. The agents' shell may set dotglob, GLOBIGNORE or globstar, and no hook sees an
+    option set outside the line, so the part is read as under them: '*' reaches it. A path written on it or in it is placed
+    by judge.relative. git clean never removes it."""
     out = []
     for a in written:
-        p, pick = resolve(a, here), picker(a)
+        p, pick = resolve(a, here), picker(a, dot=True)
         reaches = whole if pick is None else pick(judge.GIT)
         if reaches and p is not None and root is not None:
             out += judge.own_git_below(p, root)
@@ -934,6 +980,11 @@ def nested_reach_cases(tmp, root, ev, verdict, reason):
     for cmd in ("rm -rf src", "find src -delete", "rm -rf build*", "rm vendor"):
         cases.append((verdict(respond(ev("PreToolUse", cmd, sid="s7"))) == "allow",
                       f"and a removal that reaches no repository below stays covered: {cmd}"))
+    for cmd in ("rm -rf vendor/[^x]*", "rm -rf vendor/[[:alpha:]]*"):  # QA-grant-latest-07 N15: bash picks vendor/lib
+        cases.append((verdict(respond(ev("PreToolUse", cmd, sid="s7"))) == "ask",
+                      f"a glob whose bracket bash reads otherwise than fnmatch reaches the clone bash picks: {cmd}"))
+    cases.append((verdict(respond(ev("PreToolUse", "rm -rf vendor/[!l]*", sid="s7"))) == "allow",
+                  "and a bracket that leaves the clone out stays covered: rm -rf vendor/[!l]*"))
     out = respond(ev("PreToolUse", "rm -rf vendor", sid="s7"))
     lib = (root / "vendor" / "lib").resolve().as_posix()
     proposed = f"grant: delete vendor/** {lib}/** for session"
@@ -977,19 +1028,53 @@ def own_git_cases(tmp, ev, verdict, reason):
                       ("Remove-Item -Recurse -Force .", "PowerShell")):
         cases.append((verdict(respond(ev("PreToolUse", cmd, sid="s10", tool=tool, cwd=own))) == "ask",
                       f"'**' stops short of the repository's own .git: {cmd}"))
-    for cmd in ("rm -rf *", "rm -rf src", "find src -delete", "rm -f .gitignore", "git clean -fdx", "git clean -ffdx",
+    for cmd in ("rm -rf src", "find src -delete", "rm -f .gitignore", "git clean -fdx", "git clean -ffdx",
                 "git -C .git branch -D x", "git reset --hard"):
         cases.append((verdict(respond(ev("PreToolUse", cmd, sid="s10", cwd=own))) == "allow",
                       f"and an act that does not reach it stays covered: {cmd}"))
+    # The agents' shell may set dotglob, GLOBIGNORE or globstar, and no hook sees an option set outside the line (the Regent,
+    # 2026-11-25): a glob on the root that could match the .git under any of them reaches it, so 'rm -rf *' asks here too.
+    cases.append((verdict(respond(ev("PreToolUse", "rm -rf .[^.]*", sid="s10", cwd=own))) == "ask",
+                  "rm -rf .[^.]* at the root asks"))  # QA-grant-latest-07 N22
+    for cmd in ("rm -rf * .[^.]*", "rm -rf .[[:alpha:]]*", "rm -rf .[[=g=]]it", "rm -rf .[!]]it", "rm -rf .[!z-a]it"):
+        cases.append((verdict(respond(ev("PreToolUse", cmd, sid="s10", cwd=own))) == "ask",
+                      f"a glob on the root whose bracket bash reads as matching the .git asks: {cmd}"))
+    for cmd in ("rm -rf *", "shopt -s dotglob; rm -rf *", "shopt -s dotglob && rm -rf *", "GLOBIGNORE=x; rm -rf *",
+                "shopt -s globstar dotglob; rm -rf **", "rm -rf [.]git", "rm -rf ????", "rm -rf */objects", "find * -delete",
+                "cd src && rm -rf ../*"):
+        cases.append((verdict(respond(ev("PreToolUse", cmd, sid="s10", cwd=own))) == "ask",
+                      f"a glob on the root that could match the .git under dotglob, GLOBIGNORE or globstar asks: {cmd}"))
+    for cmd in ("rm -rf build*", "rm -rf *.log", "rm -rf [!.]*", "rm -rf [^.]*", "rm -rf src/*", "cd src && rm -rf *"):
+        cases.append((verdict(respond(ev("PreToolUse", cmd, sid="s10", cwd=own))) == "allow",
+                      f"and a glob that no glob option brings to the .git stays covered: {cmd}"))
     real = Path(os.path.realpath(str(own))).as_posix()
     for n, (cmd, tool) in enumerate((("rm -rf .git", "Bash"), ("find . -delete", "Bash"), ("rm -f .git/index.lock", "Bash"),
-                                     ("rm -f .g*/index.lock", "Bash"), ("Remove-Item -Recurse -Force .git", "PowerShell"))):
+                                     ("rm -f .g*/index.lock", "Bash"), ("Remove-Item -Recurse -Force .git", "PowerShell"),
+                                     ("rm -rf *", "Bash"), ("rm -rf .[^.]*", "Bash"), ("shopt -s dotglob; rm -rf *", "Bash"),
+                                     ("rm -rf [.]git", "Bash"))):
         out = respond(ev("PreToolUse", cmd, sid="s10", tool=tool, cwd=own))
         proposed = re.search(r"proposes 'grant: (.*) for session", reason(out))
         granted = proposed and f"{real}/.git" in proposed.group(1) and judge.record(
             ev("x", "", sid=f"s10g{n}"), own, f"{proposed.group(1)} -- as proposed", "Regent: message")
         cases.append((bool(granted) and verdict(respond(ev("PreToolUse", cmd, sid=f"s10g{n}", tool=tool, cwd=own))) == "allow",
                       f"the Judge proposes the repository's own .git as a place of its own, and granting that covers the act: {cmd}"))
+    worktree = Path(tmp) / "wt"  # a linked worktree's root, whose .git is a file (QA-grant-latest-07 G6)
+    (worktree / "src").mkdir(parents=True)
+    (worktree / ".git").write_text(f"gitdir: {(own / '.git' / 'worktrees' / 'wt').as_posix()}\n", encoding="utf-8")
+    judge.record(ev("x", "", sid="s11"), worktree, "delete ** -- this worktree", "Regent: message")
+    for cmd in ("rm -rf .", "rm -rf .*", "find . -delete"):
+        cases.append((verdict(respond(ev("PreToolUse", cmd, sid="s11", cwd=worktree))) == "ask",
+                      f"a recursive removal at a root whose .git is a file asks: {cmd}"))
+    cases.append((verdict(respond(ev("PreToolUse", "rm -rf *", sid="s11", cwd=worktree))) == "ask",
+                  "a glob on the root that could match the .git under dotglob, GLOBIGNORE or globstar asks, a .git file too: rm -rf *"))
+    try:
+        (own / "g").symlink_to(own / ".git", target_is_directory=True)  # QA-grant-latest-07 G11
+    except (OSError, NotImplementedError):
+        print("hook-hazard: this system cannot create a symbolic link: those cases did not run")
+        return cases
+    for cmd in ("rm -rf g/objects", "rm -rf g/"):
+        cases.append((verdict(respond(ev("PreToolUse", cmd, sid="s10", cwd=own))) == "ask",
+                      f"a removal through a link inside the repository to its .git asks: {cmd}"))
     return cases
 
 
