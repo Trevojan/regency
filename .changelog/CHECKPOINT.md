@@ -71,7 +71,13 @@ residual risk and escalated (`inspection/QA-grant-latest-08.md`): N26 (low, intr
 the hook past its timeout, and hooks.md's three-second sentence no longer holds), a missing case (K13: a range holding
 the dot), and two pre-existing silent allows, N27 (a brace glued to a word) and N28 (bash's `~+` and `~-`). The Regent,
 2026-12-02: a ninth attempt for N26, K13's case and the sentence; N27 and N28 to the backlog (`shell-reading-model`);
-the glob-options rule stays at `dotglob`, `GLOBIGNORE` and `globstar`, with `extglob` and `nocaseglob` as stated limits.
+the glob-options rule stays at `dotglob`, `GLOBIGNORE` and `globstar`, with `extglob` and `nocaseglob` as stated limits. DV's
+ninth attempt (`527ee2b`) did it; its QA pass signed the line with residual risk (`inspection/QA-grant-latest-09.md`):
+N29 (on Python 3.8, `fnmatch`'s half of the glob reading still holds the hook past its timeout), N30 (the suite is not
+green on 3.8), and two missing cases on the new matcher (K14, K15). The Regent, 2026-12-02: the Python floor rises to
+3.14 in the 3.4 build, so N29 and N30 fall below it; K14's and K15's cases go first in the next unit that edits
+`hook-hazard.py`; `library/judge.md` §2 and `library/hooks.md` §2 are ratified as they stand at `527ee2b`; the line
+closes and 3.4 is built on `plumbing`. grant-latest is verified on `plumbing` (`Verified-Draft: grant-latest`).
 
 ## Health
 
@@ -87,11 +93,10 @@ the glob-options rule stays at `dotglob`, `GLOBIGNORE` and `globstar`, with `ext
 ## Next, in order
 
 1. Any other clone of this repository resets to the new heads and never pulls: a pull there recreates the merges.
-2. DV on `plumbing`, attempt 9: N26 (bound the glob reading inside the deadline), K13's case, hooks.md's three-second
-   sentence (the Regent, 2026-12-02); then QA, then
-   the close (`Verified-Draft: grant-latest`) and the 3.4 build (the Regent, 2026-11-25). The analytics lane is verified on `plumbing`; `plumbing` → `testing` waits on the guards
-   line, which comes before it in the same history. Then build 3.4 (the Regent, 2026-11-25; it replaces 4.0); D19 (`docs-lag-D19`); merge up to `main`. Once grant-latest closes, the
-   team pass on `station-make` (the Regent, 2026-11-19).
+2. Build 3.4 on `plumbing` (the Regent, 2026-11-25; it replaces 4.0), with the Python floor at 3.14 (the Regent,
+   2026-12-02). Both lines, the guards and the analytics lane, are verified on `plumbing`. Then D19 (`docs-lag-D19`)
+   and merge up to `main` (`/regency:arrange-cycle-commit`). Then the team pass on `station-make` (the Regent,
+   2026-11-19).
 3. The Regent pushes `main`, turns on immutable releases and publishes `v3.4` with its `.plugin` attached;
    `/regency:latest` moves this machine to the tag; test the pinned install line.
 4. Keep one install on this machine and the account (N11).
