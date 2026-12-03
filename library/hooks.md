@@ -39,8 +39,8 @@ journal, which records and never blocks. Doctor fails if a `Stop` hook appears.
 | `PostToolUse` | `Edit\|Write\|MultiEdit\|NotebookEdit` | `hook-lineage.py` | recorder | fingerprint into the one store (`shortcuts.record`); re-index the file (`scripts/idx.py`); STALE under the slices whose governed nodes changed (R4.3, R12) |
 | `PreToolUse` | `AskUserQuestion` | `hook-judge.py` | guard | `deny` a Judge question (`JD grant`) that arrives with its answers filled in |
 | `PostToolUse` | `AskUserQuestion` | `hook-judge.py` | recorder | records the grant of each Judge question the Regent answered with a scope (R15) |
-| `PreToolUse` | `AskUserQuestion` | `hook-elicit.py` | guard | `deny` an elicitation question already answered under unchanged upstream values, blocked, not applicable, reworded, or sent with its answers filled in (`library/elicitation.md` §5) |
-| `PostToolUse` | `AskUserQuestion` | `hook-elicit.py` | recorder | the Regent's answer to each elicitation question becomes its confirmed value; one context line |
+| `PreToolUse` | `AskUserQuestion` | `hook-elicit.py` | guard | `deny` an elicitation question (its header with the engine's current wording, or with only labels of its options) already answered under unchanged upstream values, blocked, not applicable, worded, optioned or multi-selected otherwise than the engine renders it, or sent with its answers filled in (`library/elicitation.md` §5) |
+| `PostToolUse` | `AskUserQuestion` | `hook-elicit.py` | recorder | each answer to an elicitation question that reaches the hook goes to `elicit.record_answer`, the one way a value becomes confirmed; one context line |
 | `PostToolUse`, `SubagentStart`, `SubagentStop`, `TaskCreated`, `TaskCompleted`, `PreCompact`, `SessionEnd` | as wired | `hook-journal.py` | recorder (async) | none: appends one checkpoint line |
 | `SubagentStart` | — | `hook-gov.py` | recorder | one governance slice line for a regency role or `suba-` (§3) |
 | `PostToolUse` | `Agent\|Task` | `hook-gov.py` | recorder | routes the returned packet: G1 → ledger, G2/G3 → Regent; a role packet dispatched with a `Stage:` line is also checked against its return shape, and every suba envelope in it against its contract (`scripts/returns.py`); one context line |
@@ -200,11 +200,19 @@ that the same command prints without `--yes` (T5; `library/packs.md` §5).
 
 ### Elicitation — `hook-elicit.py` (engine: `scripts/elicit.py`)
 
-A question an open elicitation session's schema defines is asked once, as the engine renders it: before the pop-up
-shows, the guard refuses it when it is already answered and not reopened on the Regent's word, still blocked, not
-applicable, worded or optioned otherwise, or arrives with answers filled in; after it, the Regent's answers become
-the confirmed values, and only the slots that read a changed value are invalidated. Every other question passes
-untouched and nothing is read for it. A question asked in chat reaches no hook (`library/elicitation.md` §5).
+A pop-up entry is an engine question when an open elicitation session's schema has a question with its header and
+the entry carries, together with that header, either the wording the engine renders for the question now (every run
+of whitespace counted as one space) or only labels of the question's options; an entry that shares the header alone
+is another question, and so is one reworded and re-optioned at once. To recognise an entry the hook reads the open
+sessions of the store; every other question passes untouched and nothing is recorded for it, and a project without
+elicitation sessions is never written to. Before the pop-up shows, the guard denies an engine question that arrives
+with answers filled in, is already answered under unchanged upstream values and not reopened on the Regent's word
+(counted as `repeat_denied`), is still blocked, does not apply, or is worded, optioned or multi-selected otherwise
+than the engine renders it (recorded as `presentation_refused`, the denial carrying the rendering to use). After it,
+each answer found under the entry's question text exactly as the entry carries it goes to `elicit.record_answer`, the
+one way a value becomes confirmed, and only the transitive dependents of a changed value are invalidated; an answer
+refused or not found confirms nothing. A question asked in chat reaches no hook. Which session an entry belongs to,
+and the limits: `library/elicitation.md` §5.
 
 ### Pack dispatcher — `hook-packs.py`
 
@@ -340,7 +348,9 @@ write. No scan, so it fits the shared 1.5 s `SessionEnd` budget. The engine is `
 ### Reads — `hook-reads.py`
 
 At `PostToolUse` of the Read tool, in an adopted project, one row in the `reads` table of the one store: session,
-agent, path, the file's sha256, the lines the call returned and their bytes — no text. `scripts/reconstruction.py`
+agent, path, the file's sha256, the lines the call returned, their bytes and the byte offset the first of them starts
+at (`b0`) — no text. A table made before `b0` existed gains the column on the next write; its older rows keep `b0`
+empty. `scripts/reconstruction.py`
 reads the table back as the context-reconstruction ratio (`/regency:measure-context-reconstruction`). Async, so a
 read never waits on it; the table keeps the latest 50 000 rows.
 
