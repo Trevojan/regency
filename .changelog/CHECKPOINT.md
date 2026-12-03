@@ -99,7 +99,8 @@ closes and 3.4 is built on `plumbing`. grant-latest is verified on `plumbing` (`
 ## Next, in order
 
 1. Any other clone of this repository resets to the new heads and never pulls: a pull there recreates the merges.
-2. D19 (`docs-lag-D19`), then merge 3.4 up from `plumbing` to `testing` and `main` (`/regency:arrange-cycle-commit`).
+2. Merge 3.4 up from `plumbing` to `testing` and `main` (`/regency:arrange-cycle-commit`); D19 is closed (the Regent
+   ratified the new Elicitation subsection of `library/hooks.md` §2 at `2ebe5f0`, 2026-12-03).
    Then the team pass on `station-make` (the Regent, 2026-11-19).
 3. The Regent pushes `main`, turns on immutable releases and publishes `v3.4` with its `.plugin` attached;
    `/regency:latest` moves this machine to the tag; test the pinned install line.

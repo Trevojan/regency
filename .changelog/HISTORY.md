@@ -59,7 +59,9 @@ unverified draft remains.
   "and an act that does not reach it stays covered: rm -rf *" (attempt 8, the glob options).
 - **The Python floor is 3.14** (the Regent, 2026-12-02): doctor refuses an older interpreter, CI runs on 3.14.
 
-**Ratified.** `library/judge.md` §2 and `library/hooks.md` §2, as they stand at `527ee2b` (the Regent, 2026-12-02).
+**Ratified.** `library/judge.md` §2 and `library/hooks.md` §2, as they stand at `527ee2b` (the Regent, 2026-12-02);
+the Elicitation subsection of `library/hooks.md` §2 again at `2ebe5f0`, rewritten by D19 to state the code
+(QA-docs-lag-D19-02; the Regent, 2026-12-03).
 Their stated limits stay limits: `extglob`, `nocaseglob`, a dot folder a glob picks under `dotglob`, a link a glob's
 wildcard matches (N24), a git act in `.git/modules/<sub>` (N25).
 
