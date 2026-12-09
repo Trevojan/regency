@@ -245,7 +245,7 @@ While working, keep the ledger true without asking: it is the agent's own index.
 
 ## 11. Task granulation
 
-The Regent breaks a solution into four levels named on a **Big-O** basis: **O4** the Solution (no
+The Regent breaks a solution into four levels, named O4 to O1, largest to smallest: **O4** the Solution (no
 nickname), **O3** Modules `M##` (decoupled features), **O2** Steps `S##` (the *degrau* of the development
 ladder, dependent concepts) and **O1** Tasks `T##` (one code file). A task is conducted through seven
 fixed, numbered Phases **F0–F6**, bound to the Business Rules, and every commit builds. Full protocol:

@@ -4,7 +4,7 @@ One file, one grammar per id. `scripts/conventions_check.py` reads the JSON bloc
 pattern and proves its example matches; a new id is added here first, then used.
 Where a project's own glossary defines an id, the project wins for that project.
 
-## Hierarchy (Big-O basis)
+## Hierarchy
 
 | Level | Name | Id | Is |
 |---|---|---|---|

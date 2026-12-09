@@ -7,7 +7,7 @@ review packet); this file supplies the **vocabulary and the granularity** it ass
 
 ## The four levels
 
-The levels are named on a **Big-O** basis, `O4` the largest down to `O1` the smallest.
+The levels are named `O4` to `O1`, largest to smallest.
 
 | Level | Name | Id | What it is |
 |---|---|---|---|
