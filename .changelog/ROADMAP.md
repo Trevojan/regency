@@ -115,8 +115,9 @@ Decisions taken while writing the Manual, waiting to be applied (dated; the sour
 | N11 | installs on this machine (2026-11-06): `regency@regency` from this folder's working tree is live and shadows the account's `regency~g3` 3.1, which cloud sessions still read; `regency` 3.0 and `regency~g2` 3.1 sit in `~/.claude/plugins/.trash` | keep one, or keep a second on purpose |
 | N14 | projects already carrying the old step letter in ledgers, Orders and trailers | a migration step rewrites regency-owned shapes, or history stays and new ids use `S##` |
 | N18 | `main`'s ruleset wants signed commits and a linear history; the re-authored history is unsigned and holds one merge (`053f97d`), so every push of `main` bypasses it | sign from now on and re-sign the history, or drop those two rules |
-| N31 | the Difficulty scale (Simple, Dense, Very dense; `library/team/ORBITAL_AGENTS.md`:71, `library/team/TEAM.md`:153) reads as an old level name to `conventions_check.py`'s legacy rule, so doctor keeps two warnings after the rename (2026-12-09; numbered past the QA defects' N26–N30) | exempt the Difficulty scale in the check, or rename the scale |
 
+Closed 2026-12-09: N31 (the Regent: the Difficulty scale is renamed, now `X1`–`X3`, so the legacy level-name check
+no longer reads it as a level).
 Closed with 3.1: N13 (the folder moved to `plumbing`; its 2.4 draft, all of it already in 3.0, dropped 2026-11-02) and
 N16 (`main` took `testing`). Closed with 2.13: N12 (the old branches merged into one line; their retirement is the Regent's act,
 `CHECKPOINT.md`), N15 (where 2.13 landed), N17 (community files). N16 (`main` shows the homepage) closes with
@@ -136,7 +137,7 @@ the Regent's merge of `testing` into `main` (done 2026-10-29).
 
 - The 25 old level names (`D` followed by a digit) left in `library/orders/` and `library/team/`: step 4 of
   the original build plan renames them; doctor warns on each. Renamed on `cloud` (2026-12-09, in review): 23 of 25;
-  the two left are the Difficulty scale (N31).
+  the two left were the Difficulty scale, renamed `X1`–`X3` (N31, the Regent, 2026-12-09).
 - Two suba spines whose alignment stamps drifted (`suba-strategy`, `suba-research`): re-read, then re-stamp.
 - The required status check `doctor` on `main`: the workflow last passed there at 3.1.
 - The `v3.4` release from `main`, with the `.plugin` attached; the README's pinned install points at it.

@@ -73,6 +73,14 @@ wildcard matches (N24), a git act in `.git/modules/<sub>` (N25).
 10/10; 57 earlier probe files identical; 2,000,000 part-name pairs against the earlier reading); QA-analytics-lane-03
 signed the lane; doctor 0 fail on Python 3.14.6; CI green on `plumbing`.
 
+**Joined before the release** (2026-12-09, a cloud run on `cloud`, merged up on the Regent's word; no tag existed, so
+3.4 still names one content when `v3.4` is cut): the three installers refuse an unknown argument and `--help` prints
+the usage (`install-args`); a STALE line is one that opens with `[warn'STALE'`, read the same by every counter
+(`vp-stale-count`); `vp.py trace` dates guidelines from git and lists only Markdown at a repository-root guidelines folder
+(`vp-touched-count`); "Big-O basis" dropped (C-12); the old level names renamed in the Orders and `layouts.md`
+(`levels-rename`) and the Difficulty scale renamed `X1`–`X3` (N31, the Regent). Doctor 0 fail, 5 warnings, none of
+them legacy.
+
 ---
 
 ## 3.3
