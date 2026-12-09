@@ -13,6 +13,7 @@ Usage
   python scripts/install-agents.py --uninstall  remove only the files this script created
   python scripts/install-agents.py --force      overwrite a conflicting file (a .bak copy is kept)
   python scripts/install-agents.py --dest DIR   another destination (default: ~/.claude/agents)
+  python scripts/install-agents.py --help       this usage; an unknown argument is refused, nothing written
 
 Re-run after moving this folder or editing library/agents/. Pure standard library, Python 3.14+.
 """
@@ -61,10 +62,37 @@ def render(path):
     return f"{head}\n---\n{MARK.format(name=path.name)}\n{rest}"
 
 
+def parse(argv):
+    """Read argv strictly: --help prints the usage; an unknown flag, a stray word or --dest without a value
+    stops before anything is written. Returns (options, exit code or None)."""
+    if "--help" in argv or "-h" in argv:
+        print(__doc__.strip())
+        return None, 0
+    opts, i = {"dest": None}, 0
+    while i < len(argv):
+        a = argv[i]
+        if a == "--dest":
+            if i + 1 >= len(argv) or argv[i + 1].startswith("--"):
+                print("refused      --dest needs a path; nothing was written (--help for the usage)")
+                return None, 2
+            opts["dest"] = argv[i + 1]
+            i += 2
+            continue
+        if a not in ("--check", "--uninstall", "--force"):
+            print(f"refused      unknown argument {a!r}; nothing was written (--help for the usage)")
+            return None, 2
+        opts[a] = True
+        i += 1
+    return opts, None
+
+
 def main(argv):
+    opts, code = parse(argv)
+    if opts is None:
+        return code
     dest = Path.home() / ".claude" / "agents"
-    if "--dest" in argv:
-        dest = Path(argv[argv.index("--dest") + 1])
+    if opts["dest"]:
+        dest = Path(opts["dest"])
     check, uninstall, force = "--check" in argv, "--uninstall" in argv, "--force" in argv
     srcs = sources()
     if not srcs:

@@ -14,6 +14,7 @@ Usage
   python scripts/install-automode.py --check      report missing / stale per list; exit 1 if any
   python scripts/install-automode.py --uninstall  remove only regency's entries
   python scripts/install-automode.py --dest FILE  another settings file (default: ~/.claude/settings.json)
+  python scripts/install-automode.py --help       this usage; an unknown argument is refused, nothing written
 
 Then: claude auto-mode config (the effective rules) and claude auto-mode critique (a review of them).
 Re-run after editing library/automode.json. Pure standard library, Python 3.14+.
@@ -84,10 +85,37 @@ def states(settings, src):
     return out
 
 
+def parse(argv):
+    """Read argv strictly: --help prints the usage; an unknown flag, a stray word or --dest without a value
+    stops before anything is written. Returns (options, exit code or None)."""
+    if "--help" in argv or "-h" in argv:
+        print(__doc__.strip())
+        return None, 0
+    opts, i = {"dest": None}, 0
+    while i < len(argv):
+        a = argv[i]
+        if a == "--dest":
+            if i + 1 >= len(argv) or argv[i + 1].startswith("--"):
+                print("refused      --dest needs a path; nothing was written (--help for the usage)")
+                return None, 2
+            opts["dest"] = argv[i + 1]
+            i += 2
+            continue
+        if a not in ("--check", "--uninstall", "--selftest"):
+            print(f"refused      unknown argument {a!r}; nothing was written (--help for the usage)")
+            return None, 2
+        opts[a] = True
+        i += 1
+    return opts, None
+
+
 def main(argv):
+    opts, code = parse(argv)
+    if opts is None:
+        return code
     dest = Path.home() / ".claude" / "settings.json"
-    if "--dest" in argv:
-        dest = Path(argv[argv.index("--dest") + 1])
+    if opts["dest"]:
+        dest = Path(opts["dest"])
     if "--selftest" in argv:
         return selftest()
     check, uninstall = "--check" in argv, "--uninstall" in argv
@@ -159,6 +187,10 @@ def selftest():
         main(["--dest", str(f)])
         check("writes and keeps a .bak", json.loads(f.read_text(encoding="utf-8")) == m and f.with_suffix(".json.bak").is_file())
         check("--check is green after install", main(["--check", "--dest", str(f)]) == 0)
+        before = f.read_text(encoding="utf-8")
+        check("--help writes nothing", main(["--help", "--dest", str(f)]) == 0 and f.read_text(encoding="utf-8") == before)
+        check("unknown flag refused", main(["--nope", "--dest", str(f)]) == 2 and f.read_text(encoding="utf-8") == before)
+        check("--dest without a path refused", main(["--dest"]) == 2)
     for x in misses:
         print("MISS", x)
     print(f"selftest: {n - len(misses)}/{n} planted defects detected")
