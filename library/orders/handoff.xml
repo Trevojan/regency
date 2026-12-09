@@ -27,7 +27,7 @@
         </ready>
         <get>
           <where>
-            <user-input>the last completed D1, from which the next agent resumes</user-input>
+            <user-input>the last completed O1, from which the next agent resumes</user-input>
           </where>
         </get>
       </section>
@@ -54,7 +54,7 @@
           <user-input>what finished here — each item observable by someone who did not do the work</user-input>
         </note>
         <finally imperative="true">
-          <needs slot="fechado">a D1 or D2 that closed, stated as the behaviour that changed and not as the file that moved</needs>
+          <needs slot="fechado">a O1 or O2 that closed, stated as the behaviour that changed and not as the file that moved</needs>
         </finally>
       </section>
       <section binds="measured">
@@ -88,7 +88,7 @@
           <user-input>the order the work has if nothing changes</user-input>
         </note>
         <instruction>
-          <needs slot="proximo">the next D2 or D1 in dependency order — the name and why it comes now, no further detail</needs>
+          <needs slot="proximo">the next O2 or O1 in dependency order — the name and why it comes now, no further detail</needs>
         </instruction>
         <limitation>
           <needs slot="livre">what continues without waiting on any of the open questions</needs>

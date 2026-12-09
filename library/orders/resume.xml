@@ -118,7 +118,7 @@
         </note>
         <needs slot="versao">the version the project sits at</needs>
         <needs slot="suite">the command that checks it, and whether it is green</needs>
-        <needs slot="marco">the last thing that finished — the last completed D1</needs>
+        <needs slot="marco">the last thing that finished — the last completed O1</needs>
         <needs slot="proximo">what comes next, or the pointer into .plan/</needs>
       </section>
       <section binds="invariants">
@@ -140,7 +140,7 @@
         <user-input>continue</user-input>
         <get>
           <where>
-            <user-input>the last completed D1, from .plan/ or from the entry file</user-input>
+            <user-input>the last completed O1, from .plan/ or from the entry file</user-input>
           </where>
         </get>
         <go>

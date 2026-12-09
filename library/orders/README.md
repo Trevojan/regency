@@ -9,7 +9,7 @@ deliverables come back. This folder holds the four standard Order *templates*, c
 |---|---|---|---|
 | `germinate.xml` | `/regency:order:germinate` | Grow the path to a goal as a tree: roots (the problem), trunk (the ordered effort), branches (resources leant on), limits (out of reach), locks (what no step may bend), fruit (the observable end state). Closes on one assumption that can be knocked down in a line. | the tree, in chat; saved only on request |
 | `handoff.xml` | `/regency:order:handoff` | Close a stretch of work and hand it over. Read by the next session as *opening context, never as an order*. Sections: state, root-cause, closed, measured, open, next, method. | an update to the project's state file and shortcuts index |
-| `dispatch.xml` | `/regency:order:dispatch` | Hear an order over the D3/D2/D1 hierarchy, classify it, and emit the dispatch manifest for the team. Never re-fragments what an earlier command already fragmented. | the dispatch manifest (YAML) |
+| `dispatch.xml` | `/regency:order:dispatch` | Hear an order over the O3/O2/O1 hierarchy, classify it, and emit the dispatch manifest for the team. Never re-fragments what an earlier command already fragmented. | the dispatch manifest (YAML) |
 | `resume.xml` | `/regency:order:resume` | Reopen a project left mid-work: read the shortcuts index (the one file read whole), the previous/current/next step only, never the repository from the top. | the four state lines and the next step |
 
 ## Numbering and life cycle in a project
@@ -34,7 +34,7 @@ structured instruction set:
 | `<section binds="x">` | a named part of the output; `<user-input>x</user-input>` is its title |
 | `<needs slot="n">text</needs>`, `<user-input slot="n">text</user-input>` | a **slot**: a fact to fill. `text` says what it must contain |
 | `<note>` | guidance for the filler, not output. `<human/>` inside it means *a human must answer* |
-| `<define-symbol>` | a term and its meaning (D3 = feature, D2 = concept, D1 = task) |
+| `<define-symbol>` | a term and its meaning (O3 = feature, O2 = concept, O1 = task) |
 | `<reference>`, `<where>`, `<get>` | where to look or what to read; read it, never re-derive it |
 | `<do-not>`, `<limitation>`, `<restriction>`, `<constraint>` | boundaries |
 | `<never force="editorial">` | an editorial prohibition on how the result may be written |

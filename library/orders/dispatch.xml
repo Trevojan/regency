@@ -17,19 +17,19 @@
       <section binds="hierarchy">
         <user-input>hierarchy</user-input>
         <define-symbol>
-          <user-input>D3</user-input>
-          <user-input>feature — the major concept; fragments into D2 and is never worked directly</user-input>
+          <user-input>O3</user-input>
+          <user-input>feature — the major concept; fragments into O2 and is never worked directly</user-input>
         </define-symbol>
         <define-symbol>
-          <user-input>D2</user-input>
-          <user-input>concept — the cluster of D1 that fills one D3; owns its file and acts as checkpoint</user-input>
+          <user-input>O2</user-input>
+          <user-input>concept — the cluster of O1 that fills one O3; owns its file and acts as checkpoint</user-input>
         </define-symbol>
         <define-symbol>
-          <user-input>D1</user-input>
+          <user-input>O1</user-input>
           <user-input>task — atomic, the unit of work and the unit of resume</user-input>
         </define-symbol>
         <reference>
-          <needs slot="plano">where the D3/D2/D1 breakdown already lives — this order reads it, never re-derives it</needs>
+          <needs slot="plano">where the O3/O2/O1 breakdown already lives — this order reads it, never re-derives it</needs>
         </reference>
         <do-not>
           <user-input>fragment again what a previous command already fragmented</user-input>
@@ -39,39 +39,39 @@
         <skill imperative="true">
           <user-input>tree logic structure</user-input>
           <iterate>
-            <user-input slot="alvo">the D3 this order opens, stated as the problem it closes rather than as the thing to build</user-input>
+            <user-input slot="alvo">the O3 this order opens, stated as the problem it closes rather than as the thing to build</user-input>
           </iterate>
         </skill>
         <section binds="roots">
           <user-input>roots</user-input>
           <problem>
             <invoke reads="[ERROR[CTX]]" species="composite" depth="1"/>
-            <user-input slot="alvo">the D3 this order opens, stated as the problem it closes rather than as the thing to build</user-input>
+            <user-input slot="alvo">the O3 this order opens, stated as the problem it closes rather than as the thing to build</user-input>
           </problem>
         </section>
         <section binds="trunk">
           <user-input>trunk</user-input>
           <instruction>
-            <user-input slot="esforco">the D2 concepts that fill this D3, in dependency order — one line each, no D1 detail here</user-input>
+            <user-input slot="esforco">the O2 concepts that fill this O3, in dependency order — one line each, no O1 detail here</user-input>
           </instruction>
         </section>
         <section binds="branches">
           <user-input>branches</user-input>
           <reference>
-            <user-input slot="ramo">a D1 already written, named by id and file — repeat once per task this order consumes</user-input>
+            <user-input slot="ramo">a O1 already written, named by id and file — repeat once per task this order consumes</user-input>
           </reference>
         </section>
         <section binds="limits">
           <user-input>limits</user-input>
           <restriction>
             <invoke reads="[IF[SKEP[CNST]][TRUE][LIM-GO[CTX-EQ[CNST]]]]" species="composite" depth="1"/>
-            <user-input slot="limite">the D2 and D3 this order does not touch, and the guarantees the result must not break</user-input>
+            <user-input slot="limite">the O2 and O3 this order does not touch, and the guarantees the result must not break</user-input>
           </restriction>
         </section>
         <section binds="locks">
           <user-input>locks</user-input>
           <constraint>
-            <user-input slot="trava">what no D1 may bend, whatever else moves in the tree</user-input>
+            <user-input slot="trava">what no O1 may bend, whatever else moves in the tree</user-input>
           </constraint>
           <never force="editorial">
             <user-input>no self-attested gate, and no acceptance criterion rewritten so the work passes</user-input>
@@ -80,7 +80,7 @@
         <section binds="fruit">
           <user-input>fruit</user-input>
           <target>
-            <user-input slot="fruto">the state that closes this D3 — observable by someone who did not do the work</user-input>
+            <user-input slot="fruto">the state that closes this O3 — observable by someone who did not do the work</user-input>
           </target>
           <ready>
             <user-input>each fruit stated as an observable condition, not as an intention</user-input>
@@ -100,14 +100,14 @@
         <validate>
           <invoke reads="[CMP-CTX[CNST]][SUB[EQ[CMP-CTX]]][CAT-EQ]" species="composite" depth="5"/>
           <user-input>the grown tree</user-input>
-          <user-input slot="criterio">the criterion the finished D3 is validated against</user-input>
+          <user-input slot="criterio">the criterion the finished O3 is validated against</user-input>
         </validate>
       </template>
       <section binds="resume">
         <user-input>resume</user-input>
         <get>
           <where>
-            <user-input>the last completed D1</user-input>
+            <user-input>the last completed O1</user-input>
           </where>
         </get>
         <go>
