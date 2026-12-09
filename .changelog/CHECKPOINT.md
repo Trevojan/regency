@@ -1,4 +1,4 @@
-# Checkpoint · regency 3.4 · 2026-12-02
+# Checkpoint · regency 3.4 · 2026-12-09
 
 Rewritten in place each time the version moves or the state below changes. The road to here is in
 [`HISTORY.md`](HISTORY.md); the road ahead in [`ROADMAP.md`](ROADMAP.md).
@@ -8,8 +8,8 @@ Rewritten in place each time the version moves or the state below changes. The r
 | Where | Version | Note |
 |---|---|---|
 | `library/registry.json`, `.claude-plugin/plugin.json` | 3.4 | doctor fails when they differ |
-| `plumbing` | 3.4 | both lines verified (`Verified-Draft: grant-latest`, `Verified-Draft: analytics-lane`); CI runs on Python 3.14 |
-| the Regent's folder and GitHub: `testing`, `main` | 3.3 | `954e691`; `testing` and `main` take 3.4 by `/regency:arrange-cycle-commit`, D19 before `main` |
+| `plumbing`, `testing` | 3.4 | both lines verified (`Verified-Draft: grant-latest`, `Verified-Draft: analytics-lane`), plus the 2026-12-09 cloud run's fixes (`HISTORY.md` §3.4); CI runs on Python 3.14; merged up fast-forward on the Regent's word (2026-12-09) |
+| `main` | 3.4 local, 3.3 on GitHub | fast-forwarded to 3.4 in the cloud session (2026-12-09); GitHub's `main` stays at `954e691` until the Regent pushes it |
 | a release tag | none yet | the README's pinned install points at `v3.4`, which does not exist until the Regent publishes it |
 | this machine's installs | 3.3 label | `regency@regency` from this folder's working tree, user scope (2026-11-06); it takes precedence over the account's `regency~g3` 3.1, which stays on disk (N11) |
 | the at-work fork | 3.2, 3.1 | holds nothing this folder lacks |
@@ -99,8 +99,7 @@ closes and 3.4 is built on `plumbing`. grant-latest is verified on `plumbing` (`
 ## Next, in order
 
 1. Any other clone of this repository resets to the new heads and never pulls: a pull there recreates the merges.
-2. Merge 3.4 up from `plumbing` to `testing` and `main` (`/regency:arrange-cycle-commit`); D19 is closed (the Regent
-   ratified the new Elicitation subsection of `library/hooks.md` §2 at `2ebe5f0`, 2026-12-03).
+2. 3.4 is merged up to `testing` and `main` (2026-12-09, fast-forward, the Regent's word); the Regent pushes `main`.
    Then the team pass on `station-make` (the Regent, 2026-11-19).
 3. The Regent pushes `main`, turns on immutable releases and publishes `v3.4` with its `.plugin` attached;
    `/regency:latest` moves this machine to the tag; test the pinned install line.
