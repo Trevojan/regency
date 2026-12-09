@@ -1,7 +1,7 @@
 {
   "_about": "regency's own work: the first peek on returning to this folder (python scripts/vp.py ongoing). It points, never copies: the detail is in .changelog/. The hooks and /regency:health read a project's .guidelines/ only, so this ledger is read by vp.py alone.",
   "schema": 1,
-  "updated": "2026-11-18",
+  "updated": "2026-12-09",
   "items": [
     {"id": "grant-latest", "title": "the Regent's own line, the push grant, /regency:latest, the push guard on real refs (hook-refs.py)", "state": "review", "who": "DV", "since": "2026-11-06",
      "where": ["branch:plumbing", "pass:grant-latest dv.build 3", "pass:grant-latest qa.verify 3 escalated", "pass:grant-latest dv.build 4", "pass:grant-latest qa.verify 4 refused @9fbb2c1", "pass:grant-latest dv.build 5", "pass:grant-latest qa.verify 5 refused @63cd097", "pass:grant-latest dv.build 6", "pass:grant-latest qa.verify 6 signed @0c45883", "pass:grant-latest po.accept 6 @7ae743e", "pass:grant-latest dv.build 7", "pass:grant-latest qa.verify 7 signed @1c4fed2", "pass:grant-latest po.accept 7 @a84b23d", "pass:grant-latest dv.build 8", "pass:grant-latest qa.verify 8 escalated @e35b22b", "pass:grant-latest dv.build 9", "pass:grant-latest qa.verify 9 signed @527ee2b", "pass:grant-latest close", "scripts/guard-push.py", "scripts/hook-refs.py", "scripts/hook-hazard.py", "scripts/judge.py", "skills/latest/SKILL.md"], "next": "verified on plumbing (QA-grant-latest-09, Verified-Draft) and built as 3.4; judge.md §2 and hooks.md §2 ratified at 527ee2b (the Regent, 2026-12-02); D19, then the Regent reviews 3.4 on main", "source": ".changelog/CHECKPOINT.md#next-in-order"},
@@ -31,12 +31,12 @@
     {"id": "doctor-required", "title": "doctor as a required check on main", "state": "backlog", "who": "RGN", "source": ".changelog/ROADMAP.md#candidates-seen-while-building"},
     {"id": "install", "title": "keep one install (machine and account)", "state": "backlog", "who": "RGN", "source": ".changelog/CHECKPOINT.md#next-in-order"},
     {"id": "judge-live", "title": "first live grant: where the pop-up's answers arrive", "state": "backlog", "source": ".changelog/ROADMAP.md#the-judge-the-next-limits"},
-    {"id": "levels-rename", "title": "the 25 old D1-D4 level names in library/orders/ and library/team/", "state": "backlog", "source": ".changelog/ROADMAP.md#candidates-seen-while-building"},
+    {"id": "levels-rename", "title": "the 25 old D1-D4 level names in library/orders/ and library/team/", "state": "review", "who": "DV", "since": "2026-12-09", "where": ["branch:cloud", "library/layouts.md", "library/orders/README.md", "library/orders/dispatch.xml", "library/orders/handoff.xml", "library/orders/resume.xml"], "next": "the Regent reviews on cloud: 23 of 25 renamed D to O (doctor 30 warn to 7); the two left are the Difficulty scale, doubt N31", "source": ".changelog/ROADMAP.md#candidates-seen-while-building"},
     {"id": "suba-restamp", "title": "re-read and re-stamp suba-strategy and suba-research", "state": "backlog", "source": ".changelog/ROADMAP.md#candidates-seen-while-building"},
-    {"id": "vp-stale-count", "title": "vp.py trace counts the format example in library/hooks.md as a STALE line", "state": "backlog", "source": ".changelog/ROADMAP.md#candidates-seen-while-building"},
-    {"id": "vp-touched-count", "title": "vp.py trace lists every recently touched file in this folder as a guideline", "state": "backlog", "source": ".changelog/ROADMAP.md#candidates-seen-while-building"},
+    {"id": "vp-stale-count", "title": "vp.py trace counts the format example in library/hooks.md as a STALE line", "state": "review", "who": "DV", "since": "2026-12-09", "where": ["branch:cloud", "scripts/hook_wire.py", "scripts/vp.py", "library/virtualpath.md"], "next": "the Regent reviews on cloud: a STALE line is one opening with [warn'STALE' (hook_wire.is_stale_line), read the same by vp, hook-resume, station and shortcuts (vp.py --selftest 19/19)", "source": ".changelog/ROADMAP.md#candidates-seen-while-building"},
+    {"id": "vp-touched-count", "title": "vp.py trace lists every recently touched file in this folder as a guideline", "state": "review", "who": "DV", "since": "2026-12-09", "where": ["branch:cloud", "scripts/vp.py", "library/virtualpath.md"], "next": "the Regent reviews on cloud: trace dates guidelines by their last commit (uncommitted = now) and, at a repository-root guidelines folder, lists Markdown only (14 here, was 400)", "source": ".changelog/ROADMAP.md#candidates-seen-while-building"},
     {"id": "sleepy-runs", "title": "a team pass spent about 2 h framing before any code (issue #2, Sleepy Runs)", "state": "backlog", "source": ".changelog/ROADMAP.md#candidates-seen-while-building"},
-    {"id": "install-args", "title": "the three installers ignore an unknown flag: --help runs the install", "state": "backlog", "source": ".changelog/ROADMAP.md#candidates-seen-while-building"},
+    {"id": "install-args", "title": "the three installers ignore an unknown flag: --help runs the install", "state": "review", "who": "DV", "since": "2026-12-09", "where": ["branch:cloud", "scripts/install-agents.py", "scripts/install-rules.py", "scripts/install-automode.py"], "next": "the Regent reviews on cloud: --help prints the usage, an unknown argument or a bare --dest exits 2 and writes nothing (install-automode --selftest 19/19)", "source": ".changelog/ROADMAP.md#candidates-seen-while-building"},
     {"id": "step-04", "title": "/regency:briefing", "state": "backlog", "source": ".changelog/ROADMAP.md#the-method-chain-the-max-of-the-ladder"},
     {"id": "step-05", "title": "task granulation as a command (doctrine only today)", "state": "backlog", "source": ".changelog/ROADMAP.md#the-method-chain-the-max-of-the-ladder"},
     {"id": "step-11", "title": "/regency:solution:end-to-end", "state": "backlog", "source": ".changelog/ROADMAP.md#the-method-chain-the-max-of-the-ladder"},
@@ -49,7 +49,7 @@
     {"id": "intake-notes", "title": "quality brief freeze, PO acceptance, G1 sampling", "state": "backlog", "source": ".changelog/ROADMAP.md#queued-from-the-book"},
     {"id": "C-09", "title": "phases are a sequence within the declared span", "state": "backlog", "source": ".changelog/ROADMAP.md#queued-from-the-book"},
     {"id": "C-10", "title": "cloud writes: align conventions section 6", "state": "backlog", "source": ".changelog/ROADMAP.md#queued-from-the-book"},
-    {"id": "C-12", "title": "drop the words 'Big-O basis'", "state": "backlog", "source": ".changelog/ROADMAP.md#queued-from-the-book"},
+    {"id": "C-12", "title": "drop the words 'Big-O basis'", "state": "review", "who": "DV", "since": "2026-12-09", "where": ["branch:cloud", "library/conventions.md", "library/ids.md", "library/task-granulation.md"], "next": "the Regent reviews on cloud: the words are gone from conventions section 11, ids.md and task granulation", "source": ".changelog/ROADMAP.md#queued-from-the-book"},
 
     {"id": "step-10", "title": "/regency:normalise", "state": "blocked", "blocked_by": "RGN: doubts N1 and N2", "source": ".changelog/ROADMAP.md#the-method-chain-the-max-of-the-ladder"},
     {"id": "hazard-cloud", "title": "a hazard hold a cloud session could not release", "state": "blocked", "blocked_by": "RGN: closed by 3.1 (the Judge locks nothing), or still owed", "source": ".changelog/ROADMAP.md#queued-from-the-book"},
@@ -61,6 +61,7 @@
     {"id": "N10", "title": "seventeen silent exception handlers in the scripts", "state": "blocked", "blocked_by": "RGN", "source": ".changelog/ROADMAP.md#open-doubts-the-regent-decides"},
     {"id": "N11", "title": "installs on this machine: regency@regency from this folder shadows the account's regency~g3 3.1", "state": "blocked", "blocked_by": "RGN", "source": ".changelog/ROADMAP.md#open-doubts-the-regent-decides"},
     {"id": "N14", "title": "the old step letter in projects' ledgers, Orders and trailers", "state": "blocked", "blocked_by": "RGN", "source": ".changelog/ROADMAP.md#open-doubts-the-regent-decides"},
-    {"id": "N18", "title": "main's ruleset wants signed commits and a linear history; the history is unsigned and holds one merge", "state": "blocked", "blocked_by": "RGN", "source": ".changelog/ROADMAP.md#open-doubts-the-regent-decides"}
+    {"id": "N18", "title": "main's ruleset wants signed commits and a linear history; the history is unsigned and holds one merge", "state": "blocked", "blocked_by": "RGN", "source": ".changelog/ROADMAP.md#open-doubts-the-regent-decides"},
+    {"id": "N31", "title": "the Difficulty scale D1-D3 (ORBITAL_AGENTS.md, TEAM.md) trips the legacy level-name check", "state": "blocked", "blocked_by": "RGN", "source": ".changelog/ROADMAP.md#open-doubts-the-regent-decides"}
   ]
 }

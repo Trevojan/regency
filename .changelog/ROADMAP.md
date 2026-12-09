@@ -100,7 +100,7 @@ Decisions taken while writing the Manual, waiting to be applied (dated; the sour
 | 2026-10-13 | intake notes | the first freeze of a quality brief goes to the Regent; PO acceptance is a recommendation; sample the G1 ledger | `ORCHESTRATION.md`, `gov.py` |
 | 2026-10-10 | C-09 | phases are a sequence: a task passes F0 to F6 within its declared span | `ORCHESTRATION.md` §7, §18 |
 | 2026-10-10 | C-13 | one map between mechanisms and chapters, seeded with seven patterns | the manual map in `library/` (step 12 above) |
-| 2026-10-10 | C-12 | drop the words "Big-O basis"; the levels are named O4 to O1, largest to smallest | conventions §11, `ids.md`, task granulation |
+| 2026-10-10 | C-12 | drop the words "Big-O basis"; the levels are named O4 to O1, largest to smallest (applied on `cloud` 2026-12-09, in review) | conventions §11, `ids.md`, task granulation |
 | 2026-10-10 | C-10 | cloud writes: the Regent's quoted command stands for the owner's confirmation; align §6's wording | conventions §6 |
 
 ## Open doubts (the Regent decides)
@@ -115,6 +115,7 @@ Decisions taken while writing the Manual, waiting to be applied (dated; the sour
 | N11 | installs on this machine (2026-11-06): `regency@regency` from this folder's working tree is live and shadows the account's `regency~g3` 3.1, which cloud sessions still read; `regency` 3.0 and `regency~g2` 3.1 sit in `~/.claude/plugins/.trash` | keep one, or keep a second on purpose |
 | N14 | projects already carrying the old step letter in ledgers, Orders and trailers | a migration step rewrites regency-owned shapes, or history stays and new ids use `S##` |
 | N18 | `main`'s ruleset wants signed commits and a linear history; the re-authored history is unsigned and holds one merge (`053f97d`), so every push of `main` bypasses it | sign from now on and re-sign the history, or drop those two rules |
+| N31 | the Difficulty scale (Simple, Dense, Very dense; `library/team/ORBITAL_AGENTS.md`:71, `library/team/TEAM.md`:153) reads as an old level name to `conventions_check.py`'s legacy rule, so doctor keeps two warnings after the rename (2026-12-09; numbered past the QA defects' N26–N30) | exempt the Difficulty scale in the check, or rename the scale |
 
 Closed with 3.1: N13 (the folder moved to `plumbing`; its 2.4 draft, all of it already in 3.0, dropped 2026-11-02) and
 N16 (`main` took `testing`). Closed with 2.13: N12 (the old branches merged into one line; their retirement is the Regent's act,
@@ -134,7 +135,8 @@ the Regent's merge of `testing` into `main` (done 2026-10-29).
 - Agent-proposed schema extensions are kept as proposed (`elicit.py propose`); no command activates one yet.
 
 - The 25 old level names (`D` followed by a digit) left in `library/orders/` and `library/team/`: step 4 of
-  the original build plan renames them; doctor warns on each.
+  the original build plan renames them; doctor warns on each. Renamed on `cloud` (2026-12-09, in review): 23 of 25;
+  the two left are the Difficulty scale (N31).
 - Two suba spines whose alignment stamps drifted (`suba-strategy`, `suba-research`): re-read, then re-stamp.
 - The required status check `doctor` on `main`: the workflow last passed there at 3.1.
 - The `v3.4` release from `main`, with the `.plugin` attached; the README's pinned install points at it.
@@ -142,14 +144,17 @@ the Regent's merge of `testing` into `main` (done 2026-10-29).
   `/regency:health` find a ledger under a `.guidelines/` root only (`hook_wire.virtual_dir`), and a `.guidelines/`
   here would make the folder an unstamped project for the version gate.
 - `vp.py trace` counts the format example in `library/hooks.md` as a STALE line waiting for the Regent: this
-  folder's guidelines root is the repository root, so the scan reads every Markdown file here.
+  folder's guidelines root is the repository root, so the scan reads every Markdown file here. Fixed on `cloud`
+  (2026-12-09, in review): only a line opening with `[warn'STALE'` counts (`hook_wire.is_stale_line`).
 - `vp.py trace` lists every recently touched file in this folder as a guideline (179 on 2026-11-06, `scripts/` and
-  `.github/` among them), from the same root.
+  `.github/` among them), from the same root. Fixed on `cloud` (2026-12-09, in review): dated by last commit, Markdown
+  only at a repository-root guidelines folder (14 here, was 400 in a fresh clone).
 - [Issue #2, "Team's Sleepy Runs"](https://github.com/Trevojan/regency/issues/2) (the Regent, 2026-11-05): at work, a
   team pass spent about 2 h on framing and challenge loops before any code, when the user wanted build first, review
   after. The issue proposes reviewing behaviour on multiple parallel runs, with many concurring models.
 - `install-agents.py`, `install-rules.py` and `install-automode.py` ignore an unknown flag, so `--help` runs the
-  install (it did on 2026-11-06, for the role agents).
+  install (it did on 2026-11-06, for the role agents). Fixed on `cloud` (2026-12-09, in review): `--help` prints the
+  usage; an unknown argument or a bare `--dest` exits 2 and writes nothing.
 - `package.py` builds from the working tree as it stands and checks only the generated files, so a dirty tree ships
   under the version in force, one version naming two contents. `/regency:latest` never builds, so it does not close this.
 - `health.py copies` says each installed copy loads its skills and hooks, but a synced copy shadowed by a local install
