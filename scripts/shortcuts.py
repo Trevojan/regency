@@ -306,7 +306,7 @@ def last_checkpoint(place):
 
 
 def stale_count(place):
-    return sum(p.read_text(encoding="utf-8-sig", errors="replace").count(wire.STALE_MARK)
+    return sum(wire.stale_count(p.read_text(encoding="utf-8-sig", errors="replace"))
                for p in guideline_docs(place))
 
 

@@ -36,6 +36,9 @@ import sys
 import time
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import hook_wire as wire  # noqa: E402  (the one reading of a STALE line)
+
 SKIP = {".git", "node_modules", ".venv", "bin", "obj", "dist", "build", "discard", ".obsidian",
         "templates"}  # templates: scaffold seeds such as regency's library/templates, never a project's own
 JOURNAL = ".shortcuts/.virtual/checkpoints.jsonl"  # hook-journal.py's file, tracked (library/hooks.md §4)
@@ -159,7 +162,7 @@ def cmd_stale(entries, guidelines):
         if any(part in SKIP for part in p.relative_to(guidelines).parts):
             continue
         for i, l in enumerate(p.read_text(encoding="utf-8-sig", errors="replace").split("\n"), 1):
-            if "warn'STALE" in l:
+            if wire.is_stale_line(l):
                 print(f"{p.relative_to(guidelines).as_posix()}:{i}: {l.strip()[:200]}")
                 n += 1
     print(f"{n} STALE line(s)")
@@ -264,7 +267,7 @@ def cmd_trace(vdir, repo):
         stale = 0
         for p in g.rglob("*.md"):
             if not any(x in SKIP for x in p.relative_to(g).parts):
-                stale += p.read_text(encoding="utf-8-sig", errors="replace").count("warn'STALE")
+                stale += wire.stale_count(p.read_text(encoding="utf-8-sig", errors="replace"))
         print(f"STALE lines: {stale}")
         od = g / ".orders"
         orders = sorted(p.name for p in od.glob("ORD-*")) if od.is_dir() else []
@@ -472,6 +475,14 @@ def selftest():
                 f.write('{"ts": "2"}\n')
             code, out = run(cmd_trace, vdir, repo)
             cases.append(("uncommitted: 0" in out and "hooks journal" in out, "journal-only dirt is one line, not work"))
+            gl = repo / ".guidelines"
+            (gl / "NORM.md").write_text("# n\n\n## a\n[warn'STALE' on='2026-12-01' changed='src/a.py']\n"
+                                        "example: `[warn'STALE' on='YYYY-MM-DD']`, and warn'STALE mid-sentence\n",
+                                        encoding="utf-8")
+            code, out = run(cmd_trace, vdir, repo)
+            cases.append(("STALE lines: 1" in out, "a quoted STALE example is not a STALE line"))
+            code, out = run(cmd_stale, [], gl)
+            cases.append(("1 STALE line(s)" in out, "vp.py stale reads the same STALE lines as trace"))
         else:
             cases.append((True, "git unavailable: draft-commit cases skipped"))
     finally:

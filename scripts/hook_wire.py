@@ -38,9 +38,19 @@ GUIDELINE_ROOTS = (".guidelines", "Docs/.guidelines", "docs/.guidelines")
 WRITE_TOOLS = ("Edit", "Write", "MultiEdit", "NotebookEdit")
 SHELL_TOOLS = ("Bash", "PowerShell")
 STALE_MARK = "warn'STALE"
+STALE_LINE = "[" + STALE_MARK  # hook-lineage.py writes the warning as a line of its own, opening with this
 MAX_LINE = 600            # one slice line; Claude Code caps any hook string at 10 000 characters
 UNIT = re.compile(r"\bM\d{2}(?:\.S\d{2}(?:\.T\d{2})?)?\b")
 SKIP_PARTS = {".git", "node_modules", ".venv", "__pycache__", ".history", "discard", ".obsidian"}
+
+
+def is_stale_line(line):
+    """A real STALE warning: a line that opens with the marker. A quoted example (in backticks, mid-sentence) is not."""
+    return line.lstrip().startswith(STALE_LINE)
+
+
+def stale_count(text):
+    return sum(1 for line in text.split("\n") if is_stale_line(line))
 
 
 # ---------- event ------------------------------------------------------------------------------

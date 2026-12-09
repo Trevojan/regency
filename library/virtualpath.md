@@ -49,7 +49,10 @@ Rules that make it trustworthy:
 | ~~`reconcile`~~ | — | **not part of the model**: an agent rewriting a norm itself breaks *an agent does not ratify a norm it wrote*. Acceptable only for derived facts, by explicit Regent decision |
 
 The warning line, in the project's notation, starts with `STALE`, carries the date, the changed file
-and the changed node ids, and is removed **only** by a human who has checked the slice.
+and the changed node ids, and is removed **only** by a human who has checked the slice. It is a line of its
+own opening with `[warn'STALE'`; the counters (`vp.py stale` and `trace`, the resume line, the station, the
+entry index) read only such lines, so an example quoted in backticks or mid-sentence is not counted
+(`hook_wire.is_stale_line`).
 
 What counts as a change is decided **node by node** by the index (§6). A slice governs every node of
 a file it cites bare, the one node of a `#n:` selector, and any node — in any file — that cites its

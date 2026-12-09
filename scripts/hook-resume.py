@@ -60,7 +60,7 @@ def stale_count(g):
         if i >= MAX_SCAN:
             break
         if not wire.SKIP_PARTS.intersection(p.relative_to(g).parts):
-            n += p.read_text(encoding="utf-8-sig", errors="replace").count(wire.STALE_MARK)
+            n += wire.stale_count(p.read_text(encoding="utf-8-sig", errors="replace"))
     return n
 
 

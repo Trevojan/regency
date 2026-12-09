@@ -301,7 +301,7 @@ def check_station(repo, unit=None):
     if g:
         for p in g.rglob("*.md"):
             if not wire.SKIP_PARTS.intersection(p.relative_to(g).parts):
-                stale += p.read_text(encoding="utf-8-sig", errors="replace").count(wire.STALE_MARK)
+                stale += wire.stale_count(p.read_text(encoding="utf-8-sig", errors="replace"))
     if stale:
         add("WARN", "stale", f"{stale} STALE line(s): the Regent clears those inside the span before build (vp.py stale)")
     elif g:
