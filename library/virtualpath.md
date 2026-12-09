@@ -110,7 +110,9 @@ Rules:
 **Resuming = gather every trace, then reconcile.** `python scripts/vp.py ongoing` shows the ledger;
 `python scripts/vp.py trace` gathers what agents leave behind that the ledger might have missed:
 uncommitted files, local branches not merged into the default branch, stashes, the latest commits, the
-guideline files touched recently, `STALE` lines and the Orders. Then compare:
+guideline files touched recently (by their last commit, an uncommitted change counting as now, so a fresh clone
+does not list every file; where the guidelines root is the repository root, Markdown documents only), `STALE`
+lines and the Orders. Then compare:
 
 | Finding | Meaning | Do |
 |---|---|---|

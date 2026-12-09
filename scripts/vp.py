@@ -219,6 +219,36 @@ def lines_of(text):
     return [l for l in (text or "").split("\n") if l.strip()]
 
 
+RECENT_DAYS = 14
+
+
+def recent_guidelines(g, repo, days=RECENT_DAYS):
+    """(age in seconds, path) of the guideline files touched in the last `days`, newest first.
+
+    In a git repository a file's age is its last commit, and an uncommitted change counts as now: a fresh clone
+    stamps every file with the clone's time, so mtimes would list them all. Without git, the mtime. When the
+    guidelines root is the repository root (regency's own folder), only Markdown documents are guidelines:
+    scripts, workflows and caches are not."""
+    now, limit = time.time(), days * 86400
+    docs_only = repo is not None and g.resolve() == Path(repo).resolve()
+    files = [p for p in g.rglob("*") if p.is_file()
+             and not (SKIP | wire.SKIP_PARTS).intersection(p.relative_to(g).parts)
+             and (not docs_only or p.suffix.lower() == ".md")]
+    if repo is None:
+        return sorted((a, p) for a, p in ((now - p.stat().st_mtime, p) for p in files) if a <= limit)
+    top = Path(git(repo, "rev-parse", "--show-toplevel") or repo).resolve()
+    ages = {}
+    for line in lines_of(git(repo, "status", "--porcelain", "--untracked-files=all")):
+        ages[(top / line[3:].split(" -> ")[-1].strip('"')).resolve()] = 0.0
+    stamp = None
+    for line in lines_of(git(repo, "log", f"--since={days}.days", "--name-only", "--format=@%ct", "--", str(g))):
+        if line.startswith("@"):
+            stamp = int(line[1:])
+        elif stamp is not None:
+            ages.setdefault((top / line).resolve(), now - stamp)
+    return sorted((ages[p.resolve()], p) for p in files if ages.get(p.resolve(), limit + 1) <= limit)
+
+
 def cmd_trace(vdir, repo):
     """Everything agents leave behind, so a returning agent can reconcile the ledger with reality."""
     g = vdir.parent.parent if vdir else None  # guidelines root = <g>/.shortcuts/.virtual
@@ -253,15 +283,8 @@ def cmd_trace(vdir, repo):
         for l in lines_of(git(repo, "log", "-8", "--date=short", "--pretty=%h %ad %s")):
             print("   ", l[:150])
     if g and g.is_dir():
-        now = time.time()
-        recent = []
-        for p in g.rglob("*"):
-            if p.is_file() and not any(part in SKIP for part in p.relative_to(g).parts):
-                age = now - p.stat().st_mtime
-                if age <= 14 * 86400:
-                    recent.append((age, p))
-        recent.sort()
-        print(f"guidelines touched in the last 14 days: {len(recent)}")
+        recent = recent_guidelines(g, repo if branch is not None else None)
+        print(f"guidelines touched in the last {RECENT_DAYS} days: {len(recent)}")
         for age, p in recent[:15]:
             print(f"    {age / 86400:4.1f}d  {p.relative_to(g).as_posix()}")
         stale = 0
@@ -397,6 +420,7 @@ def selftest():
     """Plant a defect per ledger and draft rule in a throwaway project; every one must be seen."""
     import contextlib
     import io
+    import os
     import shutil
     import tempfile
     cases = []
@@ -483,6 +507,21 @@ def selftest():
             cases.append(("STALE lines: 1" in out, "a quoted STALE example is not a STALE line"))
             code, out = run(cmd_stale, [], gl)
             cases.append(("1 STALE line(s)" in out, "vp.py stale reads the same STALE lines as trace"))
+            (gl / "OLD.md").write_text("old\n", encoding="utf-8")
+            g("add", "-A")
+            subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false",
+                            "commit", "-qm", "old", "--date=2020-01-01T00:00:00"], capture_output=True,
+                           env={**os.environ, "GIT_COMMITTER_DATE": "2020-01-01T00:00:00"})
+            names = [q.name for _, q in recent_guidelines(gl, repo)]
+            cases.append(("OLD.md" not in names, "a file committed long ago is not recent, whatever its mtime"))
+            (gl / "NEW.md").write_text("new\n", encoding="utf-8")
+            names = [q.name for _, q in recent_guidelines(gl, repo)]
+            cases.append(("NEW.md" in names, "an uncommitted guideline is recent"))
+            (repo / "tool.py").write_text("x\n", encoding="utf-8")
+            (repo / "NOTE.md").write_text("x\n", encoding="utf-8")
+            names = [q.name for _, q in recent_guidelines(repo, repo)]
+            cases.append(("NOTE.md" in names and "tool.py" not in names,
+                          "guidelines at the repository root: documents only, never scripts"))
         else:
             cases.append((True, "git unavailable: draft-commit cases skipped"))
     finally:
