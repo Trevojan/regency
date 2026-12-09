@@ -150,7 +150,7 @@ Each role has its analogous ladder in its own section 9. The rules are the same 
 ## 6. Fixed vocabulary
 
 - **Module** — a coherent, deliverable, reversible increment; one step of the ladder.
-- **Task** — one work session, one or more commits, each citing the task. Difficulty `D1` by definition.
+- **Task** — one work session, one or more commits, each citing the task. Difficulty `X1` by definition.
 - **Norm** — a citable rule: a `DC#`, `AR#` or `BR#`.
 - **POC** — a disposable proof of viability; it never becomes production.
 - **Risk opinion** — QA's written statement of what was not covered.

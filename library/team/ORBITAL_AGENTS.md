@@ -68,7 +68,7 @@ the defect that `DC1` records.
 | `DC<n>` | Decision — architecture, limits, duties | `DECISIONS/DECISIONS.md` |
 | `AR<n>` | Architecture rule | `DECISIONS/ARCHITECTURE.md` |
 | `BR<n>` | Business rule | `DECISIONS/BUSINESS_RULES.md` |
-| `D1`–`D3` | Difficulty — Simple, Dense, Very dense | a scale, not a register |
+| `X1`–`X3` | Difficulty — Simple, Dense, Very dense | a scale, not a register |
 | `B<n>` | Backlog item | `PLAN/BACKLOG.md` |
 | `M<n>` | Module — one step of the ladder | `PLAN/LADDER_PLAN_M_<n>.md` |
 | `F0`–`F6` | Phase — fixed, in every module | inside a module |
