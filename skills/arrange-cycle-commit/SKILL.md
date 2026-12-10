@@ -33,7 +33,8 @@ Run `git status` and `git branch --show-current`. Stop and say so if this is not
    resolves here (`git var GIT_AUTHOR_IDENT`); set none of your own. If this repository's config overrides it with
    `noreply@anthropic.com`, remove the override (`git config --local --unset user.name`,
    `git config --local --unset user.email`) and say so in the report. If git then resolves no identity, or only
-   Claude's, ask.
+   Claude's (a cloud container), set this repository's local identity to the Regent's as its history gives it, and
+   the report names it and asks only whether the Regent wants it changed (conventions §4).
 
 ## 1. Split
 

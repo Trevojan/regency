@@ -116,7 +116,9 @@ from its brief; a UI rule changes there first, then in code.
   `Co-Authored-By: Claude <Model> <noreply@anthropic.com>`, so the host shows the Regent and the model together. An
   agent sets no identity of its own: no `git config user.name`, no `-c user.name`, no `--author`. A repository
   still set to `Claude <noreply@anthropic.com>` has that override removed, for that repository only, and the report
-  says so. When git resolves no identity, or only Claude's, ask the Regent. A commit picked from a line under another
+  says so. When git resolves no identity, or only Claude's (a cloud container), the commit is still the Regent's: the
+  agent sets, for that repository only, the identity the repository's own history gives the Regent, and the packet says
+  which one; it asks whether the Regent wants it changed, never whether to correct it (the Regent, 2026-12-10). A commit picked from a line under another
   of the Regent's identities lands under this repository's, with its date and message kept. A published commit with
   another author stays as it is and the next one is right: only the Regent's own force-push replaces published history.
 - **Merging: update, never retrocede** (the Regent, 2026-10-29). When two lines of work meet, the better
