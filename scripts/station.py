@@ -10,10 +10,11 @@ run, and the pass declares its gate parts `manual`. regency itself never require
 
 Commands
   check    [--unit ID] [--json]   the station gate, one slice line per item; exit 1 on a FAIL. Read-only.
-  gate     [--task NAME] [--log FILE] [--timeout S]
-                                  the mechanical gate through mise: every dependency of the gate task
-                                  runs, one verdict per check, failures carry their evidence;
-                                  exit 1 red, 2 cannot run, 3 refused (untrusted station)
+  gate     [--task NAME] [--runner mise|make] [--log FILE] [--timeout S]
+                                  the mechanical gate through mise (default when its gate task exists) or a
+                                  ratified Makefile: every dependency of the gate task, or prerequisite of the
+                                  gate target, runs, one verdict per check, failures carry their evidence;
+                                  exit 1 red, 2 cannot run, 3 refused (untrusted, unratified or STALE)
   scaffold [--write]              propose a mise.toml from the repository's stack; --write only when
                                   no mise config exists (never overwrites)
   line                            the station as one slice line (for a resume slice)
@@ -662,7 +663,90 @@ def run_check(mise, repo, argv, timeout):
     return label, code, time.monotonic() - started, tail
 
 
-def cmd_gate(repo, task, log, timeout):
+def pick_runner(repo, task):
+    """mise when its gate task exists (or cannot be read until the Regent trusts the config), else Make when a
+    Makefile and make exist, else mise, whose path says why the gate runs by hand."""
+    mise = mise_cmd()
+    if mise and config_file(repo):
+        tasks, why = task_table(mise, repo)
+        if (tasks and task in tasks) or (tasks is None and blocked(why)):
+            return "mise"
+    return "make" if makefile(repo) and make_cmd() else "mise"
+
+
+def cmd_gate(repo, task, log, timeout, runner=None):
+    runner = runner or pick_runner(repo, task)
+    if runner == "make":
+        return gate_make(repo, task, log, timeout)
+    if runner != "mise":
+        print(f"gate: unknown runner '{runner}': mise or make")
+        return 2
+    return gate_mise(repo, task, log, timeout)
+
+
+def gate_make(repo, task, log, timeout):
+    """The mechanical gate through a ratified Makefile: one `make -f <file> <prerequisite>` per check."""
+    make = make_cmd()
+    version = make_version(make) if make else None
+    if not version:
+        print("gate: GNU make not on PATH: the gate runs by hand and is declared manual")
+        return 2
+    if not makefile(repo):
+        print("gate: no Makefile in this repository: the gate runs by hand and is declared manual")
+        return 2
+    if log and Path(log).exists():
+        print(f"gate: {log} exists; a gate log is an act and is never rewritten: name a new file")
+        return 2
+    state, rec, fp = ratification(repo)
+    if state == "dynamic":
+        print(f"REFUSED  station.makefile  dynamic include ({fp['dynamic'][0]}): it cannot be ratified, so make never reads it")
+        return 3
+    if state != "ratified":
+        print(f"REFUSED  station.ratified  {state}: make runs what it reads, so the gate does not start; the Regent "
+              "reviews (station.py ratify) and ratifies (`ratify makefile`)")
+        return 3
+    spec = make_target(make, repo, fp, task)
+    if not isinstance(spec, dict):
+        print(f"gate: no '{task}' target ({spec or 'not declared'}): the gate runs by hand and is declared manual")
+        return 2
+    plan = [(p, [p]) for p in spec["prereqs"]]
+    if spec["recipe"]:
+        plan.append((task, [a for p in spec["prereqs"] for a in ("-o", p)] + [task]))
+    if not plan:
+        print(f"gate: '{task}' has no prerequisites and no recipe: nothing to check")
+        return 2
+    lines = [f"gate log · runner make · target '{task}' · {repo.name} · {wire.now()}",
+             f"GNU make {version.split()[-1]} · {fp['file']} {fp['sha256'][:12]}", ""]
+    failed, refused = 0, False
+    for label, argv in plan:
+        again = fingerprint(repo)
+        if not again or again["sha256"] != fp["sha256"]:
+            refused = True
+            lines.append(f"REFUSED  station.ratified  STALE mid-gate: a check changed {fp['file']} or an include; "
+                         f"gate.{label} and the rest did not run")
+            break
+        started = time.monotonic()
+        code, out, err = make_call(make, ["-f", fp["file"], *argv], repo, timeout=timeout)
+        secs = time.monotonic() - started
+        if code == 0:
+            lines.append(f"PASS  gate.{label}  {secs:.1f}s")
+        else:
+            failed += 1
+            lines.append(f"FAIL  gate.{label}  exit {code} · {secs:.1f}s")
+            lines.extend(f"      | {l}" for l in [x for x in (out + "\n" + err).splitlines() if x.strip()][-TAIL:])
+    v = "refused" if refused else "red" if failed else "green"
+    lines.append("")
+    lines.append(f"gate: {v} ({sum(1 for l in lines if l.startswith('PASS'))}/{len(plan)} pass)"
+                 + (" -> return this log to DV; QA and the human are not consumed" if failed or refused else ""))
+    text = "\n".join(lines)
+    print(text)
+    if log:
+        Path(log).parent.mkdir(parents=True, exist_ok=True)
+        Path(log).write_text(text + "\n", encoding="utf-8")
+    return 3 if refused else 1 if failed else 0
+
+
+def gate_mise(repo, task, log, timeout):
     mise = mise_cmd()
     if not mise:
         print("gate: mise not on PATH: run Rule A, Rule B, the tests and the manifest diff by hand; declare them manual")
@@ -1121,7 +1205,7 @@ def make_cases(tmp):
                   "AC4 ratified: OK station.ratified; make-gate read from make's database; the line names the runner"))
 
     # AC 6: the caller's MAKEFILES and MAKEFLAGS never reach make
-    e = repo("clean", ".PHONY: gate\ngate: ;\n", evil__mk="X := $(shell touch $T/evil-read)\n".replace("$T", str(tmp / "clean")))
+    e = repo("clean", ".PHONY: gate x\ngate: x\nx:\n\t@true\n", evil__mk="X := $(shell touch $T/evil-read)\n".replace("$T", str(tmp / "clean")))
     captured(cmd_ratify, e, True)
     os.environ.update({"MAKEFILES": str(e / "evil.mk"), "MAKEFLAGS": "-e", "GNUMAKEFLAGS": "--eval=$(shell touch evil-flag)"})
     seen = lv(e).get("make-gate")
@@ -1129,6 +1213,56 @@ def make_cases(tmp):
         os.environ.pop(name, None)
     cases.append((seen == "OK" and not (e / "evil-read").exists() and not (e / "evil-flag").exists(),
                   "AC6 check: MAKEFILES, MAKEFLAGS and GNUMAKEFLAGS removed before make reads the Makefile"))
+    os.environ.update({"MAKEFILES": str(e / "evil.mk"), "MFLAGS": "-e", "GNUMAKEFLAGS": "--eval=$(shell touch evil-flag)"})
+    code, _ = captured(cmd_gate, e, GATE_TASK, None, 30, "make")
+    for name in MAKE_ENV_DROP:
+        os.environ.pop(name, None)
+    cases.append((code == 0 and not (e / "evil-read").exists() and not (e / "evil-flag").exists(),
+                  "AC6 gate --runner make: the caller's MAKEFILES, MFLAGS and GNUMAKEFLAGS never reach make"))
+
+    # AC 2, the gate: refused before any make call
+    u = repo("unratified", "X := $(shell touch $T/ran)\n.PHONY: gate a\ngate: a\na: ;\n")
+    code, text = captured(cmd_gate, u, GATE_TASK, None, 30, "make")
+    cases.append((code == 3 and any(l.startswith("REFUSED  station.ratified") for l in text.splitlines())
+                  and not (u / "ran").exists(), "AC2 gate --runner make on an unratified Makefile: exit 3, REFUSED, nothing ran"))
+    d_code, d_text = captured(cmd_gate, d, GATE_TASK, None, 30, "make")
+    cases.append((d_code == 3 and d_text.startswith("REFUSED  station.makefile"), "a dynamic include: the gate refuses (exit 3)"))
+
+    # AC 7: one verdict per check, evidence, header, the log is an act
+    g = repo("gate", ".PHONY: gate a b\ngate: a b\n\t@echo gate-own\na:\n\t@echo a-ok\nb:\n\t@echo b-broke; exit 1\n")
+    captured(cmd_ratify, g, True)
+    glog = g / "g.log"
+    code, text = captured(cmd_gate, g, GATE_TASK, str(glog), 30, "make")
+    head = f"GNU make {gnu.split()[-1]} · Makefile {fingerprint(g)['sha256'][:12]}"
+    body = read(g, "g.log")
+    cases.append((code == 1 and "PASS  gate.a" in body and "FAIL  gate.b" in body and "| b-broke" in body and head in body,
+                  "AC7 gate --runner make: exit 1, PASS gate.a, FAIL gate.b with its evidence, header names make and the fingerprint"))
+    cases.append(("PASS  gate.gate" in body and "(2/3 pass)" in body, "the gate's own recipe runs last, its prerequisites held"))
+    cases.append((captured(cmd_gate, g, GATE_TASK, str(glog), 30, "make")[0] == 2, "AC7 a second run with the same --log exits 2"))
+    w = repo("rewrite", ".PHONY: gate a b\ngate: a b\na:\n\techo '# changed' >> Makefile\nb:\n\ttouch b-ran\n")
+    captured(cmd_ratify, w, True)
+    code, text = captured(cmd_gate, w, GATE_TASK, None, 30, "make")
+    cases.append((code == 3 and "STALE mid-gate" in text and not (w / "b-ran").exists(),
+                  "a check that changes the Makefile stops the gate before the next make call (exit 3)"))
+
+    # AC 8: the runner choice
+    stub, calls_log = tmp / "stub_mise.py", tmp / "mise-calls.jsonl"
+    stub.write_text(STUB, encoding="utf-8")
+    tasks_f, tools_f = tmp / "tasks.json", tmp / "tools.json"
+    tasks_f.write_text(json.dumps([{"name": "gate", "depends": ["test"], "run": []}, {"name": "test", "depends": [], "run": ["y"]}]),
+                       encoding="utf-8")
+    tools_f.write_text("{}", encoding="utf-8")
+    (g / "mise.toml").write_text("[tasks.test]\nrun = 'true'\n", encoding="utf-8")
+    os.environ.update({"REGENCY_MISE": str(stub), "STUB_LOG": str(calls_log), "STUB_TASKS": str(tasks_f),
+                       "STUB_TOOLS": str(tools_f), "STUB_TRUST": "trusted"})
+    code, text = captured(cmd_gate, g, GATE_TASK, None, 30)
+    by_mise = "mise" in text.splitlines()[1] and "PASS  gate.test" in text
+    code_m, text_m = captured(cmd_gate, g, GATE_TASK, None, 30, "make")
+    os.environ["REGENCY_MISE"] = "none"
+    cases.append((by_mise and code == 0 and "GNU make" in text_m and "FAIL  gate.b" in text_m and code_m == 1,
+                  "AC8 mise gate task and ratified Makefile: gate runs mise; --runner make runs Make"))
+    (g / "mise.toml").unlink()
+    cases.append(("GNU make" in captured(cmd_gate, g, GATE_TASK, None, 30)[1], "no mise gate task: gate runs Make"))
     return cases
 
 
@@ -1144,7 +1278,7 @@ def main(argv):
     opts, flags, i = {}, set(), 0
     while i < len(rest):
         a = rest[i]
-        if a in ("--repo", "--unit", "--task", "--log", "--timeout") and i + 1 < len(rest):
+        if a in ("--repo", "--unit", "--task", "--log", "--timeout", "--runner") and i + 1 < len(rest):
             opts[a[2:]] = rest[i + 1]
             i += 2
         else:
@@ -1154,7 +1288,8 @@ def main(argv):
     if cmd == "check":
         return cmd_check(repo, opts.get("unit"), "--json" in flags)
     if cmd == "gate":
-        return cmd_gate(repo, opts.get("task", GATE_TASK), opts.get("log"), int(opts.get("timeout", "1800")))
+        return cmd_gate(repo, opts.get("task", GATE_TASK), opts.get("log"), int(opts.get("timeout", "1800")),
+                        opts.get("runner"))
     if cmd == "scaffold":
         return cmd_scaffold(repo, "--write" in flags)
     if cmd == "ratify":
