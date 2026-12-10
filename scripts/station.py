@@ -17,6 +17,8 @@ Commands
                                   exit 1 red, 2 cannot run, 3 refused (untrusted, unratified or STALE)
   scaffold [--write]              propose a mise.toml from the repository's stack; --write only when
                                   no mise config exists (never overwrites)
+  scaffold-makefile [--write]     the same for a Makefile: one target per test command, gate depending on them;
+                                  --write only when no Makefile exists (never overwrites); the file is unratified
   line                            the station as one slice line (for a resume slice)
   ratify   [--yes]                review the Makefile (read-only: file, includes, fingerprint, targets, every line
                                   that runs while make reads); --yes is the Regent's ratification only: records
@@ -896,6 +898,49 @@ def cmd_scaffold(repo, write):
     return 0
 
 
+def render_makefile(repo, tests):
+    """A proposed Makefile: one target per test command, `gate` depending on them, .PHONY for each."""
+    lines = [f"# The station for {repo.name}, proposed by regency scripts/station.py scaffold-makefile.",
+             "# make runs what it reads: the Regent reviews it (station.py ratify) and ratifies it before any make call.",
+             "", "PYTHON ?= python", ""]
+    gate = []
+    for stack, command, description in tests:
+        name = "test" if len(tests) == 1 else f"test-{stack}"
+        gate.append(name)
+        if command.startswith("python "):
+            command = "$(PYTHON) " + command[len("python "):]
+        lines += [f"# {description}", f"{name}:", f"\t{command}", ""]
+    if wire.virtual_dir(repo) and any(wire.virtual_dir(repo).glob("manifest*.json")):
+        gate.append("lineage")
+        lines += ["# Lineage: every norm slice resolves (vp.py check)", "lineage:",
+                  '\t$(PYTHON) "$(REGENCY_ROOT)/scripts/vp.py" check', ""]
+    lines += ["# Rule A, Rule B and the F3 manifest diff are this project's own checks",
+              "# (library/team/references/vocabulary-map.md section 3). Wire each one, then add it to the gate:",
+              "# rule-a: ; ...", "# rule-b: ; ...", "# manifest-diff: ; ...", "",
+              "# The mechanical gate: runs before the human (ORCHESTRATION section 13)",
+              f"{GATE_TASK}: {' '.join(gate)}".rstrip(), "",
+              f".PHONY: {' '.join([GATE_TASK, *gate])}", ""]
+    return "\n".join(lines)
+
+
+def cmd_scaffold_makefile(repo, write):
+    _, tests = detect_stack(repo)
+    text = render_makefile(repo, tests)
+    existing = makefile(repo)
+    if not write:
+        print(text)
+        if existing:
+            print(f"# note: {existing.name} already exists; compare, never overwrite")
+        return 0
+    if existing:
+        print(f"scaffold-makefile: {existing.name} exists; scaffold-makefile never overwrites")
+        return 1
+    (repo / "Makefile").write_text(text, encoding="utf-8")
+    print(f"scaffold-makefile: wrote Makefile ({len(tests)} test target(s)); it is unratified: the Regent reviews it "
+          "(station.py ratify) and ratifies it before make runs")
+    return 0
+
+
 # ---------- line: the station as one slice ----------------------------------------------------
 
 def mise_line(repo):
@@ -1263,6 +1308,29 @@ def make_cases(tmp):
                   "AC8 mise gate task and ratified Makefile: gate runs mise; --runner make runs Make"))
     (g / "mise.toml").unlink()
     cases.append(("GNU make" in captured(cmd_gate, g, GATE_TASK, None, 30)[1], "no mise gate task: gate runs Make"))
+    return cases + scaffold_cases(tmp)
+
+
+def scaffold_cases(tmp):
+    """AC 9: scaffold-makefile prints, writes only when no Makefile exists, never overwrites."""
+    s = tmp / "scaffold"
+    s.mkdir()
+    subprocess.run(["git", "init", "-q", str(s)], capture_output=True)
+    (s / "tool.py").write_text("print(1)\n", encoding="utf-8")
+    (s / "tests").mkdir()
+    code, text = captured(cmd_scaffold_makefile, s, False)
+    cases = [(code == 0 and "\ngate: test\n" in text and "\ttest" not in text and "\t$(PYTHON) -m pytest" in text
+              and ".PHONY: gate test" in text and not makefile(s), "AC9 scaffold-makefile prints a Makefile with a gate target; writes nothing")]
+    code, _ = captured(cmd_scaffold_makefile, s, True)
+    written = (s / "Makefile").read_bytes() if (s / "Makefile").is_file() else b""
+    cases.append((code == 0 and b"gate: test" in written and ratification(s)[0] == "unratified",
+                  "AC9 --write with no Makefile writes one (exit 0), unratified"))
+    (s / "Makefile").write_bytes(b"keep: ;\n")
+    code, _ = captured(cmd_scaffold_makefile, s, True)
+    cases.append((code == 1 and (s / "Makefile").read_bytes() == b"keep: ;\n", "AC9 --write with a Makefile present exits 1, byte for byte"))
+    (s / "Makefile").rename(s / "GNUmakefile")
+    cases.append((captured(cmd_scaffold_makefile, s, True)[0] == 1 and not (s / "Makefile").exists(),
+                  "a GNUmakefile counts as the Makefile: never written beside it"))
     return cases
 
 
@@ -1271,7 +1339,8 @@ def make_cases(tmp):
 def main(argv):
     if "--selftest" in argv:
         return selftest()
-    if not argv or argv[0] in ("-h", "--help") or argv[0] not in ("check", "gate", "scaffold", "line", "ratify"):
+    if not argv or argv[0] in ("-h", "--help") or argv[0] not in ("check", "gate", "scaffold", "line", "ratify",
+                                                                  "scaffold-makefile"):
         print(__doc__)
         return 0 if argv and argv[0] in ("-h", "--help") else 2
     cmd, rest = argv[0], argv[1:]
@@ -1294,6 +1363,8 @@ def main(argv):
         return cmd_scaffold(repo, "--write" in flags)
     if cmd == "ratify":
         return cmd_ratify(repo, "--yes" in flags)
+    if cmd == "scaffold-makefile":
+        return cmd_scaffold_makefile(repo, "--write" in flags)
     print(station_line(repo))
     return 0
 
