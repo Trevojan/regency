@@ -132,7 +132,8 @@ the Regent's merge of `testing` into `main` (done 2026-10-29).
 - More schemas for the engine (`library/elicitation.md` §6): the alpha manifest's questions, `/regency:init`'s
   briefing, the `.ux/` brief waves; `alarms-once` (queued above) could ride on it.
 - `hook-judge.py` reads the `"question"="answer"` result text with a pattern that stops at the first double quote
-  inside an answer; `hook-elicit.py` splits on the known question texts instead.
+  inside an answer; `hook-elicit.py` splits on the known question texts instead. Fixed on `cloud` (2026-12-10, in review): both hooks read
+  the text through `hook_wire.popup_answers`, split on the known question texts.
 - Agent-proposed schema extensions are kept as proposed (`elicit.py propose`); no command activates one yet.
 
 - The 25 old level names (`D` followed by a digit) left in `library/orders/` and `library/team/`: step 4 of

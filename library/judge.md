@@ -184,7 +184,7 @@ fingerprint. No local check can stop it (conventions §5).
 | A subagent's report fires `UserPromptSubmit` too, with a `prompt` that opens `<agent-message from="…">` and every line of the report indented (seen live, 2026-11-06) | it is no message of the Regent's: it ends no pass, and what it holds confirms and grants nothing |
 | How a paste reaches the prompt a hook receives | **not yet seen live**: `judge.grant_lines` reads nothing from a message holding a `<paste…` tag, so its exact form does not matter; a surface that passes a paste with no tag at all leaves its grant lines readable |
 | `PreToolUse` runs before the permission component fills `AskUserQuestion` answers | answers present at `PreToolUse` came from the agent: denied |
-| Where a surface puts the answers at `PostToolUse` | **not yet seen live**: read from `tool_input.answers`, then `tool_response.answers`, then a `"question"="answer"` text; when none arrives the hook names the typed line instead |
+| Where a surface puts the answers at `PostToolUse` | **not yet seen live**: read from `tool_input.answers`, then `tool_response.answers`, then a `"question"="answer"` text split on the known question texts (`hook_wire.popup_answers`, shared with `hook-elicit.py`), so a quote inside a question or an answer is read whole; when none arrives the hook names the typed line instead |
 | A `PreToolUse` hook's silence approves nothing | a grant never overrides Claude Code's own permissions |
 
 ## 8. Next

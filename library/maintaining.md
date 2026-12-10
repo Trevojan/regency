@@ -77,7 +77,7 @@ the self-tests. The consequences are in `library/hooks.md` §6.
 | `SessionEnd` hooks share a 1.5 s budget | the journal's `SessionEnd` entry has a 2 s timeout |
 | `CLAUDE_PLUGIN_DATA` is the plugin's persistent data folder | session state (cloud confirmations, session grants) lives there, never in a repository |
 | `PostToolUse` on `Agent`/`Task` carries `tool_input.subagent_type` and the subagent's returned text in `tool_response` | `hook-gov.py` routes packets from it |
-| `AskUserQuestion` answers at `PostToolUse` — where a surface puts them is not documented | **not yet seen live**: `hook-judge.py` reads `tool_input.answers`, then `tool_response.answers`, then a `"question"="answer"` text, and names the typed `grant:` line when none arrives; confirm on the first live pop-up (`library/judge.md` §7) |
+| `AskUserQuestion` answers at `PostToolUse` — where a surface puts them is not documented | **not yet seen live**: `hook-judge.py` reads `tool_input.answers`, then `tool_response.answers`, then a `"question"="answer"` text split on the known question texts (`hook_wire.popup_answers`), and names the typed `grant:` line when none arrives; confirm on the first live pop-up (`library/judge.md` §7) |
 | Hook types beyond `command` exist (`http`, `mcp_tool`, `prompt`, `agent` — the last experimental; docs read 2026-10-29) | regency's hooks stay `command` scripts (R4.1); a model-judged hook is a candidate for the RGN-DV charter, never for the grant check, which is a lookup |
 
 ## Traps met while testing
