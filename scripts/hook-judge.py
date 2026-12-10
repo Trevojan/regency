@@ -16,7 +16,9 @@ The grant's text is the agent's proposal and the Regent reads it before answerin
 Regent's pick. A typed 'grant:' line (hook-verbs.py) is the other way in, and the one every surface honours.
 
 Not yet seen live: where a surface puts the answers in the PostToolUse event. This script reads
-tool_input.answers, then tool_response.answers, then a 'question'="answer" text (library/maintaining.md).
+tool_input.answers, then tool_response.answers, then a 'question'="answer" text split on the known question
+texts, so a question or an answer holding a double quote is read whole (hook_wire.popup_answers;
+library/maintaining.md).
 
 Modes:  (no args) hook · --selftest
 Pure standard library, Python 3.14+.
@@ -44,19 +46,6 @@ def judge_questions(event):
         if isinstance(qs, list) else []
 
 
-def answers(event):
-    """{question text: answer text}, from wherever the surface put them."""
-    for holder in (wire.tool_input(event), event.get("tool_response")):
-        if isinstance(holder, dict) and isinstance(holder.get("answers"), dict):
-            return {str(k): str(v) for k, v in holder["answers"].items()}
-    resp = event.get("tool_response")
-    text = resp if isinstance(resp, str) else ""
-    if isinstance(resp, dict):
-        text = " ".join(str(c.get("text", "")) for c in resp.get("content", []) if isinstance(c, dict)) \
-            if isinstance(resp.get("content"), list) else str(resp.get("content") or resp.get("result") or "")
-    return {m.group(1): m.group(2) for m in re.finditer(r'"([^"]+)"="([^"]*)"', text)}
-
-
 def scope_of(answer):
     """(scope, path) for the Regent's pick; None for "No" and for anything that names no scope."""
     a = (answer or "").strip().strip("`").strip()
@@ -82,7 +71,7 @@ def respond(event):
         return None
     if phase != "PostToolUse":
         return None
-    got = answers(event)
+    got = wire.popup_answers(event, [str(q.get("question", "")) for q in qs])
     repo = wire.repo_root(Path(event.get("cwd") or os.getcwd()))
     parts = []
     for q in qs:
@@ -152,6 +141,12 @@ def selftest():
         out = ctx(respond(ev("PostToolUse", resp={"content": [{"type": "text", "text": text}]}, sid="s3")))
         cases.append(("JD-S01" in out and judge.covers({"session_id": "s3"}, root, "delete", [root / "build"]),
                       "post: answers read from the result text"))
+        q5 = 'Grant `delete dist/** -- the "old" build`?'
+        quoted = [{"header": "JD grant", "question": q} for q in (q5, q4)]
+        text = f'User has answered your questions: "{q5}"="Repo", "{q4}"="No". You can now continue.'
+        out = ctx(respond(ev("PostToolUse", resp=text, sid="s6", qs=quoted)))
+        cases.append(("JD-R02" in out and "the \"old\" build" in out and out.count("recorded") == 1,
+                      f"post: a question holding double quotes is read whole from the result text ({out[:90]})"))
         out = ctx(respond(ev("PostToolUse", sid="s4")))
         cases.append(("'grant:' line" in out, "post: no answers reached the hook -> the typed line is named"))
         bad = [{"header": "JD grant", "question": "Grant `edit src/** -- x`?"}]

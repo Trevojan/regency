@@ -64,38 +64,6 @@ def locate(store, q_in):
     return elicit.locate_question(store, q_in.get("header"), q_in.get("question"), labels(q_in))
 
 
-def flat(resp):
-    if isinstance(resp, str):
-        return resp
-    if isinstance(resp, dict):
-        if isinstance(resp.get("content"), list):
-            return " ".join(str(c.get("text", "")) for c in resp["content"] if isinstance(c, dict))
-        return str(resp.get("content") or resp.get("result") or "")
-    if isinstance(resp, list):
-        return " ".join(flat(x) for x in resp)
-    return ""
-
-
-def answers(event, texts):
-    """{question text: answer}, wherever the surface put them."""
-    for holder in (wire.tool_input(event), event.get("tool_response")):
-        if isinstance(holder, dict) and isinstance(holder.get("answers"), dict):
-            return {str(k): str(v) for k, v in holder["answers"].items()}
-    text = flat(event.get("tool_response"))
-    marks = sorted((text.find(f'"{t}"="'), t) for t in texts if f'"{t}"="' in text)
-    out = {}
-    for i, (pos, t) in enumerate(marks):
-        start = pos + len(t) + 4
-        chunk = text[start:marks[i + 1][0]] if i + 1 < len(marks) else text[start:]
-        if i + 1 < len(marks):
-            chunk = chunk.rstrip().rstrip(",").rstrip()
-            chunk = chunk[:-1] if chunk.endswith('"') else chunk
-        else:
-            chunk = chunk[:chunk.rfind('"')] if '"' in chunk else chunk
-        out[t] = chunk
-    return out
-
-
 def pre(event, store):
     denials = []
     filled = wire.tool_input(event).get("answers")
@@ -148,7 +116,7 @@ def post(event, store):
             engine.append((q_in, hit))
     if not engine:
         return None
-    got = answers(event, [str(q_in.get("question", "")) for q_in, _ in engine])
+    got = wire.popup_answers(event, [str(q_in.get("question", "")) for q_in, _ in engine])
     if not got:
         return wire.context("PostToolUse", "elicitation · no answers reached the hook from this surface: nothing was "
                                            "confirmed; the questions stay eligible")
@@ -273,7 +241,7 @@ def selftest():
                               {"label": "The product owner", "description": "The product's human owner owns it"}]}
         text = (f'Your questions have been answered: "{quoted["question"]}"="Y1", '
                 f'"{note_q["question"]}"="the "finance" team, for now". You can now continue.')
-        got = answers({"tool_response": text}, [quoted["question"], note_q["question"]])
+        got = wire.popup_answers({"tool_response": text}, [quoted["question"], note_q["question"]])
         cases.append((got == {quoted["question"]: "Y1", note_q["question"]: 'the "finance" team, for now'},
                       "answers holding quotes and commas are read whole from the result text"))
         out = respond(ev("PostToolUse", [note_q], tool_response="the dialog was dismissed"))

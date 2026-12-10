@@ -357,6 +357,41 @@ def one_line(*parts):
     return line if len(line) <= MAX_LINE else line[: MAX_LINE - 1] + "…"
 
 
+def result_text(resp):
+    """The plain text of a tool_response, however the surface shaped it."""
+    if isinstance(resp, str):
+        return resp
+    if isinstance(resp, dict):
+        if isinstance(resp.get("content"), list):
+            return " ".join(str(c.get("text", "")) for c in resp["content"] if isinstance(c, dict))
+        return str(resp.get("content") or resp.get("result") or "")
+    if isinstance(resp, list):
+        return " ".join(result_text(x) for x in resp)
+    return ""
+
+
+def popup_answers(event, texts):
+    """{question text: answer} for an AskUserQuestion event, wherever the surface put them: tool_input.answers,
+    then tool_response.answers, then the '"question"="answer"' result text, split on the known question texts so a
+    question or an answer holding quotes or commas is read whole."""
+    for holder in (tool_input(event), event.get("tool_response")):
+        if isinstance(holder, dict) and isinstance(holder.get("answers"), dict):
+            return {str(k): str(v) for k, v in holder["answers"].items()}
+    text = result_text(event.get("tool_response"))
+    marks = sorted((text.find(f'"{t}"="'), t) for t in texts if t and f'"{t}"="' in text)
+    out = {}
+    for i, (pos, t) in enumerate(marks):
+        start = pos + len(t) + 4
+        chunk = text[start:marks[i + 1][0]] if i + 1 < len(marks) else text[start:]
+        if i + 1 < len(marks):
+            chunk = chunk.rstrip().rstrip(",").rstrip()
+            chunk = chunk[:-1] if chunk.endswith('"') else chunk
+        else:
+            chunk = chunk[:chunk.rfind('"')] if '"' in chunk else chunk
+        out[t] = chunk
+    return out
+
+
 def permission(verdict, reason):
     """PreToolUse answer: verdict is 'deny' or 'ask' (allow = print nothing)."""
     return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": verdict,
