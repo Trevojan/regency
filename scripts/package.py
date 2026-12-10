@@ -12,8 +12,11 @@ Usage (from anywhere; the root is found relative to this file):
   python scripts/package.py              build dist/<name>-<version>.plugin
   python scripts/package.py --out DIR    build into DIR instead
   python scripts/package.py --check      build nothing; report what would ship and what is wrong
+  python scripts/package.py --allow-dirty   build from uncommitted changes, named <name>-<version>+dirty.plugin
 
-Refuses to build when scripts/build.py --check reports generated files out of date.
+Refuses to build when scripts/build.py --check reports generated files out of date, and when a file that would
+ship differs from the commit checked out: the archive would carry the version in force over other contents, one
+version naming two contents. --allow-dirty builds it anyway under a name that says so.
 The archive is deterministic: the same folder gives the same bytes (fixed timestamps, sorted entries).
 Pure standard library, Python 3.14+. No absolute paths, no network.
 """
@@ -77,6 +80,35 @@ def problems(manifest, files):
     return out, skills
 
 
+def ships(rel):
+    """True for a repository-relative posix path the allowlist would put in the archive."""
+    parts = rel.split("/")
+    return parts[0] in SHIPPED and not (set(parts) & SKIP_DIRS) and parts[-1] not in SKIP_FILES \
+        and Path(rel).suffix not in SKIP_SUFFIXES and not rel.startswith(RECORDS)
+
+
+def dirty_shipped():
+    """The shipped paths that differ from the commit checked out (changed, staged or untracked), or None when no git
+    repository holds this folder, so cleanliness cannot be read."""
+    result = subprocess.run(["git", "-C", str(ROOT), "status", "--porcelain", "-z", "--untracked-files=all", "--", *SHIPPED],
+                            capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if result.returncode != 0:
+        return None
+    out, entries = [], result.stdout.split("\0")
+    i = 0
+    while i < len(entries):
+        entry = entries[i]
+        i += 1
+        if len(entry) < 4:
+            continue
+        status, rel = entry[:2], entry[3:]
+        if "R" in status or "C" in status:
+            i += 1  # a rename or copy carries its old path next
+        if ships(rel):
+            out.append(rel)
+    return sorted(set(out))
+
+
 def build_is_current():
     result = subprocess.run([sys.executable, str(ROOT / "scripts" / "build.py"), "--check"],
                             capture_output=True, text=True, encoding="utf-8", errors="replace")
@@ -99,6 +131,8 @@ def main():
     parser = argparse.ArgumentParser(description="Build the installable .plugin archive.")
     parser.add_argument("--out", type=Path, default=ROOT / "dist", help="output directory (default: dist/)")
     parser.add_argument("--check", action="store_true", help="build nothing; report only")
+    parser.add_argument("--allow-dirty", action="store_true",
+                        help="build from uncommitted changes; the archive is named <name>-<version>+dirty.plugin")
     args = parser.parse_args()
 
     manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
@@ -107,6 +141,15 @@ def main():
     current, build_report = build_is_current()
     if not current:
         found.append("generated files are out of date: run python scripts/build.py (" + build_report + ")")
+
+    dirty = dirty_shipped()
+    if dirty is None:
+        print("note  no git repository holds this folder: whether the files match a commit is not checked")
+    elif dirty and not args.allow_dirty:
+        found.append(f"{len(dirty)} shipped file(s) differ from the commit checked out ({', '.join(dirty[:5])}"
+                     f"{', ...' if len(dirty) > 5 else ''}): commit them, or build with --allow-dirty")
+    elif dirty:
+        print(f"note  built from {len(dirty)} uncommitted file(s): the archive is named +dirty, not the version")
 
     stray = sorted(p.name for p in ROOT.iterdir() if p.name not in SHIPPED
                    and p.name not in {"discard", "dist"} | REPO_ONLY and not p.name.startswith("."))
@@ -121,7 +164,8 @@ def main():
         print("check: ready to package")
         return 0
 
-    target = args.out / f"{manifest['name']}-{manifest['version']}.plugin"
+    suffix = "+dirty" if dirty and args.allow_dirty else ""
+    target = args.out / f"{manifest['name']}-{manifest['version']}{suffix}.plugin"
     write_archive(target, files)
     digest = hashlib.sha256(target.read_bytes()).hexdigest()
     try:
