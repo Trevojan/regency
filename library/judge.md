@@ -24,7 +24,10 @@ whether an act is covered is decided by `judge.covers()`, a script.
 
 Ids: `JD-S##` (session), `JD-R##` (repo), `JD-M##` (machine), `JD-P##` (a file the Regent names), numbered per store.
 
-**Covered** means: every path the act names matches a glob of **one** grant of its kind. An act that names no path
+**Covered** means: every path the act names matches a glob of a grant of its kind; one grant holding them all is
+named first, else each path's own (the Regent, 2026-12-10: the ask's line keeps its limit, so a long grant is divided into
+several, and together they cover the act). The ask proposes one part per line, each whole within the limit; once a part
+is recorded, the next ask proposes the paths no grant holds yet. An act that names no path
 (`git reset --hard`, `git rebase`, `git branch -D`) needs `**`. A path inside the repository is matched by its relative
 form with its leading and trailing dots dropped, so `env/**` covers `.env` and a relative glob that opens with a dot
 covers nothing. A glob in a path reads as the folder its literal part leads to, unless it climbs out after the

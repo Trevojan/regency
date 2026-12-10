@@ -187,8 +187,9 @@ First match wins:
 ### Grants (R15)
 
 Each `ask` above is judged when it happens, and nothing locks the session after it: a `delete`,
-`discard`, `history` or `layout` act runs without asking when **one grant of the Regent's covers every path it
-names** (`judge.covers`); otherwise it asks, and the ask carries the grant line the Judge would propose. A `cd`
+`discard`, `history` or `layout` act runs without asking when **the Regent's grants cover every path it names**, one
+grant or the parts of a divided one (`judge.covers`); otherwise it asks, and the ask carries the grant line the Judge
+would propose, divided into parts that each fit the line, one per ask (`library/judge.md` §2). A `cd`
 earlier in the chain moves where the later paths resolve. Installs, destructive SQL, docker prunes, disk tools,
 cloud writes and consent are never granted. `guard-push.py` and `hook-refs.py` read one more kind, `push`. Grants come from the Regent: a `grant:` line in a message
 (`hook-verbs.py`) or an answer to the Judge's pop-up (`hook-judge.py`). Where they live, STALE stores and
