@@ -100,7 +100,8 @@ closes and 3.4 is built on `plumbing`. grant-latest is verified on `plumbing` (`
 
 1. Any other clone of this repository resets to the new heads and never pulls: a pull there recreates the merges.
 2. 3.4 is merged up to `testing` and `main` (2026-12-09, fast-forward, the Regent's word); the Regent pushes `main`.
-   Then the team pass on `station-make` (the Regent, 2026-11-19).
+   The team pass on `station-make` (the Regent, 2026-11-19) does not wait for that push: the cloud runs develop on
+   `cloud` as far as the queue goes and push it, and the Regent maintains `main` later (the Regent, 2026-12-10).
 3. The Regent pushes `main`, turns on immutable releases and publishes `v3.4` with its `.plugin` attached;
    `/regency:latest` moves this machine to the tag; test the pinned install line.
 4. Keep one install on this machine and the account (N11).
