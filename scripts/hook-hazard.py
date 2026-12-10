@@ -681,12 +681,17 @@ def respond(event):
         reason += ". No script can tell where it lands, so no grant covers it"
         if time.monotonic() > deadline:  # the search below its folders ran out of time, not of readable paths
             reason += f": the search for where it lands ran out of its {max(judge.WALK_SECONDS, 0):g} s"
-    elif paths is not None:
-        reason += f". No grant covers it; the Judge proposes '{judge.propose(kind, paths, repo)}' (/regency:judge)"
     stale = judge.stale(repo)
-    if stale:
-        reason += f". {len(stale)} grant store(s) STALE until the Regent says 'ratify grants'"
-    return wire.permission("ask", reason)
+    tail = f". {len(stale)} grant store(s) STALE until the Regent says 'ratify grants'" if stale else ""
+    if paths is not None and None not in paths:
+        note = " (/regency:judge; 1 of {n}: once it is recorded, the next ask proposes the rest)"
+        room = wire.MAX_LINE - len(reason) - len(". No grant covers it; the Judge proposes ''") - len(note) - len(tail)
+        lines = judge.proposals(kind, paths, repo, room)
+        if len(lines) > 1:  # divided: the paths a recorded part already covers drop out, so the asks walk the parts
+            lines = judge.proposals(kind, [p for p in paths if not judge.covers(event, repo, kind, [p])] or paths, repo, room)
+        more = note.format(n=len(lines)) if len(lines) > 1 else " (/regency:judge)"
+        reason += f". No grant covers it; the Judge proposes '{lines[0]}'{more}"
+    return wire.permission("ask", reason + tail)
 
 
 TABLE = [  # command, expected PreToolUse verdict with no confirmation
@@ -923,6 +928,7 @@ def selftest():
         cases += repository_edge_cases(tmp, root, ev, verdict, reason)
         cases += own_git_cases(tmp, ev, verdict, reason)
         cases += glob_reading_cases(tmp, ev, verdict, reason)
+        cases += divided_cases(tmp, ev, verdict, reason)
         grant("delete ** -- everything", sid="s4")
         cases.append((verdict(respond(ev("PreToolUse", "psql -c 'DROP TABLE users'", sid="s4"))) == "ask"
                       and verdict(respond(ev("PreToolUse", "sudo apt-get install jq", sid="s4"))) == "ask"
@@ -1146,6 +1152,34 @@ def own_git_cases(tmp, ev, verdict, reason):
     for cmd in ("rm -rf g/objects", "rm -rf g/"):
         cases.append((verdict(respond(ev("PreToolUse", cmd, sid="s10", cwd=own))) == "ask",
                       f"a removal through a link inside the repository to its .git asks: {cmd}"))
+    return cases
+
+
+def divided_cases(tmp, ev, verdict, reason):
+    """The line's limit stays and a long grant is divided into several (the Regent, 2026-12-10): no proposal is cut, each
+    part fits, recording one makes the next ask propose the rest, and with every part recorded the act runs."""
+    root = wire.build_fixture(Path(tmp) / "divided")
+    names = [f"generated-output-folder-{n:02d}-{'x' * 40}" for n in range(14)]
+    for n in names:
+        (root / n).mkdir()
+    cmd = "rm -rf " + " ".join(names)
+    seen, cases = [], []
+    for _ in range(len(names) + 1):
+        out = respond(ev("PreToolUse", cmd, sid="sdiv", cwd=root))
+        if verdict(out) == "allow":
+            break
+        why = reason(out)
+        line = re.search(r"proposes 'grant: (.*?) for session -- <why>'", why)
+        seen.append((len(why), "…" in why, "1 of " in why, line.group(1) if line else None))
+        if not line:
+            break
+        judge.record(ev("x", "", sid="sdiv"), root, f"{line.group(1)} -- as proposed", "Regent: message")
+    cases.append((len(seen) > 1 and all(n <= wire.MAX_LINE and not cut for n, cut, _, _ in seen)
+                  and all(of for _, _, of, _ in seen[:-1]) and not seen[-1][2]
+                  and len({g for *_, g in seen}) == len(seen),
+                  f"a long proposal is divided: {len(seen)} parts, none cut, each a new part"))
+    cases.append((verdict(respond(ev("PreToolUse", cmd, sid="sdiv", cwd=root))) == "allow",
+                  "with every part recorded, the act runs"))
     return cases
 
 

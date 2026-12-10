@@ -467,13 +467,22 @@ def covers(event, repo, kind, paths):
     if kind not in KINDS or paths is None or None in paths:
         return None
     want = [ALL if p == ALL else relative(p, repo) for p in paths] or [ALL]
-    for g in grants(event, repo):
-        if kind not in g.get("how", []) or not g.get("why"):
-            continue
-        if all(any((w == "**" and gl == "**") or (w != "**" and (matches(w, gl) or (w == "" and gl == "**")))
-                   for gl in g["where"]) for w in want):
+    usable = [g for g in grants(event, repo) if kind in g.get("how", []) and g.get("why")]
+
+    def holds(g, w):
+        return any((w == "**" and gl == "**") or (w != "**" and (matches(w, gl) or (w == "" and gl == "**"))) for gl in g["where"])
+
+    for g in usable:
+        if all(holds(g, w) for w in want):
             return g
-    return None
+    # A long grant the Regent divided into several (the Regent, 2026-12-10): the act runs when every path it names is
+    # covered by one of them. The answer names them all.
+    each = [next((g for g in usable if holds(g, w)), None) for w in want]
+    if None in each:
+        return None
+    parts = list({g["id"]: g for g in each}.values())
+    return dict(parts[0], id="+".join(g["id"] for g in parts), where=[gl for g in parts for gl in g["where"]],
+                why="; ".join(dict.fromkeys(g["why"] for g in parts)), store=parts[0].get("store", ""))
 
 
 def propose(kind, paths, repo):
@@ -487,6 +496,24 @@ def propose(kind, paths, repo):
         if g not in globs:
             globs.append(g)
     return f"grant: {kind} {' '.join(globs)} for session -- <why>"
+
+
+def proposals(kind, paths, repo, room):
+    """The Judge's proposal divided into grant lines of at most room characters each (the Regent, 2026-12-10: the line's
+    limit stays, a long grant becomes several). [propose(...)] when it fits, or when one place alone is longer than room."""
+    whole = propose(kind, paths, repo)
+    if len(whole) <= room or kind == "push":
+        return [whole]
+    head, tail = f"grant: {kind} ", " for session -- <why>"
+    globs = whole[len(head):-len(tail)].split(" ")
+    out, cur = [], []
+    for g in globs:
+        if cur and len(head + " ".join(cur + [g]) + tail) > room:
+            out.append(head + " ".join(cur) + tail)
+            cur = []
+        cur.append(g)
+    out.append(head + " ".join(cur) + tail)
+    return [whole] if any(len(line) > room for line in out) else out
 
 
 def revoke(event, repo, gid):
@@ -727,6 +754,19 @@ def selftest():
         cases.append((state(store) == "ok" and covers(ev2, root, "delete", [root / "db"]) is not None,
                       "the Regent's ratification makes the store grant again"))
 
+        split = wire.build_fixture(Path(tmp) / "split")
+        record({"session_id": "sd"}, split, "delete alpha/** -- first part", "Regent: message")
+        record({"session_id": "sd"}, split, "delete beta/** -- second part", "Regent: message")
+        both = covers({"session_id": "sd"}, split, "delete", [split / "alpha" / "x", split / "beta" / "y"])
+        cases.append((both is not None and both["id"] == "JD-S01+JD-S02" and both["where"] == ["alpha/**", "beta/**"]
+                      and covers({"session_id": "sd"}, split, "delete", [split / "alpha" / "x", split / "gamma"]) is None,
+                      "a grant divided in parts covers an act whose every path one part holds, and only that"))
+        long_paths = [root / f"folder-{n:02d}-{'x' * 30}" for n in range(12)]
+        whole, parts = propose("delete", long_paths, root), proposals("delete", long_paths, root, 200)
+        cases.append((len(whole) > 200 and len(parts) > 1 and all(len(x) <= 200 for x in parts)
+                      and sorted(g for x in parts for g in x.split(" ")[2:-4]) == sorted(whole.split(" ")[2:-4])
+                      and proposals("delete", long_paths[:1], root, 200) == [propose("delete", long_paths[:1], root)],
+                      "a proposal longer than the line is divided into grants that each fit, and together name every place"))
         gid, where = record(ev, root, "layout ** for machine -- worktrees for the speed modes", "Regent: message")
         cases.append((gid == "JD-M01" and covers(ev2, root, "layout", []) is not None
                       and covers(ev2, other, "layout", []) is None, "machine grant: this repository, every session"))
