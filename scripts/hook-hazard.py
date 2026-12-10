@@ -132,7 +132,7 @@ def cloud_mode(cmd, args):
 # ---------- local hazards ----------------------------------------------------------------------
 
 def classify_git(args):
-    a, j = [re.split(r"\d*[<>]", t, 1)[0] for t in args], 0  # a redirect glued to a word is not part of it
+    a, j = [re.split(r"\d*[<>]", t, maxsplit=1)[0] for t in args], 0  # a redirect glued to a word is not part of it
     while j < len(a) and a[j].startswith("-"):  # git global options
         j += 2 if a[j] in guard_push.GIT_VALUE_OPTS else 1
     if j >= len(a):
