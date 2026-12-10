@@ -175,7 +175,8 @@ the session reaches that session's grants too.
 - The fingerprint catches the rest: a file store changed past the guards goes STALE.
 - `~/.claude/regency/station.json`, the Regent's ratified Makefile fingerprints (`skills/station/SKILL.md`, "Make"),
   is guarded the same way by both hooks (`judge.is_store`, `judge.station_file`; by name in the shell, as `judge.json`
-  is, `station.py` itself let through); `station.py ratify --yes` writes it, asked as consent.
+  is, `station.py` itself let through); `station.py ratify --yes` writes it, asked as consent, and so does the verb
+  `ratify makefile` (`hook-verbs.py`), read only from the Regent's own words, as `ratify grants` is.
 
 These are behavioural limits for an agent with a shell, like QA's read-only contract (`library/maintaining.md`). They
 stop an agent that forgets, and a refused act is one the Regent sees. A determined shell can still write `judge.json` or

@@ -261,6 +261,7 @@ def clear_state(event, name):
 
 CONVENTIONS = Path(__file__).resolve().parent.parent / "library" / "conventions.md"
 RATIFY_COMMAND = "judge.py ratify"  # the §9 verb that ratifies changed grant stores (R15)
+MAKEFILE_RATIFY = "station.py ratify"  # the §9 verb that ratifies this repository's Makefile (station, "Make")
 MAX_ROUTED = 80  # characters: a longer message is prose, not an order
 
 

@@ -330,7 +330,9 @@ Every message of the Regent opens a pass. The hook:
    list; a message with none clears it);
 2. records every line that opens with `grant:` as the Regent's grant (`judge.record`), and ratifies every
    changed grant store when the message opens with a ratify verb (conventions §9), naming the rows it
-   ratified, any `push` row first;
+   ratified, any `push` row first; a message that opens with `ratify makefile` records the Makefile fingerprint of
+   the event's repository instead (`station.ratify`), naming the file, its includes, the fingerprint's first 12
+   characters and how many lines run while make reads it; a dynamic include is never ratified;
 3. otherwise, for a message of 80 characters or fewer that opens with a verb, adds one line:
    `Regent verb 'prossiga' = work the whole queue -> /regency:proceed (conventions §9)`.
 
@@ -382,7 +384,7 @@ fails open on a surface becomes visible (R11.11; `library/health.md` §6).
 | `<state>/sessions/<session>.grants.json` | verbs, judge (`grant:` lines, the Judge's pop-up) | hazard (`judge.covers`) | machine, outside any repository |
 | `<guidelines>/JD.md`, `~/.claude/regency/JD.md`, named grant files | verbs, judge — never by hand unless ratified | hazard (`judge.covers`), `judge.py list` | project (`JD.md`, committed) or machine |
 | `~/.claude/regency/judge.json` | verbs, judge, `judge.py ratify --yes` | every grant check (fingerprints, sources) | machine, outside any repository |
-| `~/.claude/regency/station.json` | `station.py ratify --yes` (the Regent's yes); verbs on `ratify makefile` from `station-make` T8 | `station.py` before any make call that reads a Makefile | machine, outside any repository |
+| `~/.claude/regency/station.json` | `station.py ratify --yes` (the Regent's yes); verbs on `ratify makefile` (`station.ratify`) | `station.py` before any make call that reads a Makefile | machine, outside any repository |
 | `<state>/sessions/<session>.cloud.json` | verbs | hazard | machine, outside any repository |
 | `<git folder>/regency-hooks/` (marked `regency:hook-refs`), `env` in `.claude/settings.local.json` | `hook-refs.py` (`SessionStart`, `--install`; `--uninstall` takes out only these) | git, in what Claude Code starts | the clone and the folder a session opens in, never committed; never replaces a `GIT_CONFIG_*` it did not write |
 | `<state>/heartbeats/<script>.<event>` | every hook (`hook_wire.serve`) | `health.py hooks` | machine, outside any repository |

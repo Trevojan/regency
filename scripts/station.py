@@ -470,6 +470,25 @@ def make_items(repo, task=GATE_TASK):
     return out, (make, version, state, fp, gate)
 
 
+def ratify(repo, yes=False, by="the Regent", fp=None):
+    """(outcome, fingerprint), the one door to station.json: (None, None) without a Makefile; 'dynamic' (it cannot be
+    ratified); 'reviewed' (no yes: nothing recorded); 'already' (the record holds this fingerprint); 'ratified' (recorded
+    now as the Regent's). Called by `ratify --yes` and by hook-verbs.py on the verb 'ratify makefile'."""
+    state, _, fp = ratification(repo, fp)
+    if not fp:
+        return None, None
+    if state == "dynamic" or not yes:
+        return ("dynamic" if state == "dynamic" else "reviewed"), fp
+    if state == "ratified":
+        return "already", fp
+    store = {"repos": load_store()}
+    store["repos"][repo_key(repo)] = {"file": fp["file"], "sha256": fp["sha256"], "includes": fp["includes"],
+                                      "by": by, "on": wire.now()}
+    store_file().parent.mkdir(parents=True, exist_ok=True)
+    wire.atomic_write(store_file(), json.dumps(store, indent=2, ensure_ascii=False) + "\n")
+    return "ratified", fp
+
+
 def cmd_ratify(repo, yes):
     """The review (read-only), or with --yes the Regent's ratification recorded in station.json."""
     state, rec, fp = ratification(repo)
@@ -496,14 +515,9 @@ def cmd_ratify(repo, yes):
     if not yes:
         print("ratify: review only, nothing recorded; the Regent ratifies with `station.py ratify --yes` or `ratify makefile`")
         return 0
-    if state == "ratified":
+    if ratify(repo, yes=True, fp=fp)[0] == "already":  # the fingerprint just shown is the one recorded
         print("ratify: already ratified with this fingerprint; nothing to record")
         return 0
-    store = {"repos": load_store()}
-    store["repos"][repo_key(repo)] = {"file": fp["file"], "sha256": fp["sha256"], "includes": fp["includes"],
-                                      "by": "the Regent", "on": wire.now()}
-    store_file().parent.mkdir(parents=True, exist_ok=True)
-    wire.atomic_write(store_file(), json.dumps(store, indent=2, ensure_ascii=False) + "\n")
     print(f"ratify: recorded {fp['file']} {fp['sha256'][:12]} as the Regent's in {store_file()}")
     return 0
 
