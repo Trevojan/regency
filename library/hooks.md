@@ -119,8 +119,8 @@ read as the act itself. `hook-journal.py` reads git verbs the same way.
 | `delete` | `rm`, `Remove-Item`, `git clean -f`, `git branch -D`, `find -delete`, `DROP TABLE` | ask | file paths yes; SQL, docker, disk tools never |
 | `layout` | `git worktree add/remove` | ask | yes, with `**` |
 | `install` | `sudo …`, `apt-get install`, `brew install`, `winget install` | ask | never |
-| `consent` | `packs.py ratify --yes`, `judge.py ratify --yes`; `station.py ratify --yes` from `station-make` T7 | ask | never |
-| grant store | a redirect into, or a non-reading command naming, a `JD.md`, `judge.json` or session grants; `station.json` from `station-make` T7 | **deny** | never |
+| `consent` | `packs.py ratify --yes`, `judge.py ratify --yes`, `station.py ratify --yes` | ask | never |
+| grant store | a redirect into, or a non-reading command naming, a `JD.md`, `judge.json`, session grants or `station.json` | **deny** | never |
 
 Commands are tokenised by `guard-push.py`'s quote-aware splitter: text inside a commit message or an
 `echo` is not a command; `bash -c "…"` is read inside. Every segment of a chain is judged: a confirmed
@@ -181,8 +181,9 @@ First match wins:
 3. **A lock slice** cites the file in the manifest → deny; the Regent changes the norm first.
 4. **A new name** (file or missing folder) carries `Base`, `Abs`, `Mgr`, `Helper`, `Common`, `Utils`
    → deny (conventions §14). Existing files keep their names.
-5. **A grant store** (any `JD.md`, `~/.claude/regency/judge.json`, a grant file the Regent named) → deny: only
-   the Regent's words change it, through the hooks (`library/judge.md` §6).
+5. **A grant store** (any `JD.md`, `~/.claude/regency/judge.json`, a grant file the Regent named,
+   `~/.claude/regency/station.json`) → deny: only the Regent's words change it, through the hooks or the Regent's yes
+   to a `ratify --yes` (`library/judge.md` §6).
 
 ### Grants (R15)
 

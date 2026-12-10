@@ -328,14 +328,11 @@ def fingerprint(repo):
     return {"file": mk.name, "sha256": digest.hexdigest(), "includes": order[1:], "dynamic": dynamic}
 
 
-def station_home():
-    """The machine-level folder the Judge's record lives in; REGENCY_JUDGE_HOME moves both (tests never touch home)."""
-    import judge  # noqa: E402 - one rule for where the Regent's records live
-    return judge.judge_home()
-
-
 def store_file():
-    return station_home() / "station.json"
+    """station.json, beside the Judge's record (REGENCY_JUDGE_HOME moves both: tests never touch home). Named in judge.py,
+    so the guards that protect it (judge.is_store) and this script read one path."""
+    import judge  # noqa: E402 - one rule for where the Regent's records live
+    return judge.station_file()
 
 
 def load_store():

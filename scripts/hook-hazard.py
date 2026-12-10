@@ -9,9 +9,9 @@ PreToolUse   classify every command segment:
                layout        git worktree add / remove                            Regent's covers every path it
                                                                                   names (judge.py, R15)
                install       system software                                      ask (never granted)
-               consent       packs.py / judge.py ratify --yes                     ask (the Regent's alone, T5)
-               grant store   a shell command that writes a JD.md, judge.json or   deny: only the Regent's words
-                             session grants                                       change them (library/judge.md)
+               consent       packs.py / judge.py / station.py ratify --yes        ask (the Regent's alone, T5)
+               grant store   a shell command that writes a JD.md, judge.json,     deny: only the Regent's words
+                             session grants or station.json                       change them (library/judge.md)
              A 'cd' earlier in the chain moves where later paths resolve, as bash moves it (logically, until the line
              turns physical mode on: set -P, set -o physical). A recursive removal also names every repository nested
              below the folders it names (git clean's single -f, the bare ones), and the repository's own .git when it
@@ -190,14 +190,15 @@ def classify_words(w):
         return "delete", f"{cmd}: destructive SQL"
     if cmd == "docker" and args[:2] in (["system", "prune"], ["volume", "rm"], ["volume", "prune"]):
         return "delete", "docker " + " ".join(args[:2])
-    script = next((i for i, a in enumerate(args) if name(a) in ("packs.py", "judge.py")), None)
+    script = next((i for i, a in enumerate(args) if name(a) in RATIFIERS), None)
     if cmd.startswith(("python", "py")) and script is not None:
         rest = args[script + 1:]
-        if rest[:1] == ["ratify"] and "--yes" in rest:  # consent: a pack's hooks, or a changed grant store (T5)
+        if rest[:1] == ["ratify"] and "--yes" in rest:  # consent: a pack's hooks, a changed grant store, a Makefile (T5)
             return "consent", f"{name(args[script])} ratify --yes"
     return None
 
 
+RATIFIERS = ("packs.py", "judge.py", "station.py")  # their ratify --yes is the Regent's consent, never granted
 RM_COMMANDS = {"rm", "rmdir", "unlink", "shred", "del", "erase", "rd", "remove-item", "ri"}
 CD_COMMANDS = {"cd", "pushd", "popd", "chdir", "set-location", "sl", "push-location", "pop-location"}
 UNGRANTABLE = {"dd", "mkfs", "format", "diskpart", "docker"} | SQL_CLIENTS  # data outside files: never granted
@@ -582,15 +583,16 @@ def findings(command, depth=0):
     return [(k, lbl) for k, lbl, _ in acts(command, None, depth)]
 
 
-STORE_MARK = re.compile(r"(?i)(?:^|[\\/\s'\"`=(,])(JD\.md|judge\.json|[\w.-]*\.grants\.json)(?=$|[\s'\"`),;])")
-REDIRECT_TO_STORE = re.compile(r"(?i)>>?\s*['\"]?[^\s'\"]*(JD\.md|judge\.json|\.grants\.json)")
+STORE_MARK = re.compile(r"(?i)(?:^|[\\/\s'\"`=(,])(JD\.md|judge\.json|station\.json|[\w.-]*\.grants\.json)(?=$|[\s'\"`),;])")
+REDIRECT_TO_STORE = re.compile(r"(?i)>>?\s*['\"]?[^\s'\"]*(JD\.md|judge\.json|station\.json|\.grants\.json)")
 READERS = {"cat", "type", "less", "more", "head", "tail", "grep", "egrep", "rg", "get-content", "gc", "wc", "ls", "dir",
            "stat", "file", "diff", "sha256sum", "md5sum", "select-string", "sls", "test-path", "git"}
 GIT_READS = {"diff", "log", "show", "status", "blame", "add", "commit", "ls-files", "grep"}
 
 
 def touches_store(command):
-    """True when a shell command would change a grant store: only the Regent's words may (library/judge.md)."""
+    """True when a shell command would change a grant store, or station.json: only the Regent's words may
+    (library/judge.md §6)."""
     text = guard_push.data_only(command)
     if REDIRECT_TO_STORE.search(text):
         return True
@@ -606,8 +608,8 @@ def touches_store(command):
             return True
         if cmd in READERS:
             continue
-        if cmd.startswith(("python", "py")) and any(name(a) == "judge.py" for a in w[1:]):
-            continue  # judge.py's own modes: its ratify --yes asks as consent
+        if cmd.startswith(("python", "py")) and any(name(a) in ("judge.py", "station.py") for a in w[1:]):
+            continue  # judge.py's and station.py's own modes: their ratify --yes asks as consent
         return True
     return False
 
@@ -664,14 +666,15 @@ def respond(event):
                                        "Cloud belongs to its owner: reads run freely, a write runs only when the "
                                        "Regent quotes that exact command in a message (conventions §6)")
     if touches_store(command):
-        return wire.permission("deny", "this command would change a grant store (a JD.md, judge.json or the session's "
-                                       "grants): only the Regent's own words change them. Ask the Regent for a "
-                                       "'grant:' line, or run /regency:judge (library/judge.md)")
+        return wire.permission("deny", "this command would change a grant store (a JD.md, judge.json, the session's "
+                                       "grants, or station.json, the ratified Makefiles): only the Regent's own words "
+                                       "change them. Ask the Regent for a 'grant:' line, or run /regency:judge; a "
+                                       "Makefile, for 'ratify makefile' (library/judge.md)")
     local = sorted((f for f in found_all if f[0] in ORDER and f[0] != "cloud-write"), key=lambda f: ORDER[f[0]])
     if local and local[0][0] == "consent":
-        return wire.permission("ask", f"consent: '{local[0][1]}' widens what runs without asking (a pack's hooks, or a "
-                                      "grant store that changed). Only the Regent approves it, after reading the review "
-                                      "the same command prints without --yes (T5)")
+        return wire.permission("ask", f"consent: '{local[0][1]}' widens what runs without asking (a pack's hooks, a "
+                                      "grant store that changed, or a Makefile make may now read). Only the Regent "
+                                      "approves it, after reading the review the same command prints without --yes (T5)")
     open_ = [(k, lbl, ps) for k, lbl, ps in local if not judge.covers(event, repo, k, ps)]
     if not open_:
         return None
@@ -939,6 +942,19 @@ def selftest():
                       and verdict(respond(ev("PreToolUse", "python scripts/judge.py ratify"))) == "allow"
                       and verdict(respond(ev("PreToolUse", "python3 scripts/judge.py list"))) == "allow",
                       "judge.py ratify --yes is consent; its review and list run"))
+        cases.append((verdict(respond(ev("PreToolUse", "python scripts/station.py ratify --yes"))) == "ask"
+                      and "consent" in reason(respond(ev("PreToolUse", "python3 /x/scripts/station.py ratify --repo . --yes", sid="s4")))
+                      and verdict(respond(ev("PreToolUse", "python scripts/station.py ratify"))) == "allow"
+                      and verdict(respond(ev("PreToolUse", "python scripts/station.py check"))) == "allow",
+                      "AC10 station.py ratify --yes is consent, never granted (delete ** in s4); its review and check run"))
+        for cmd, want in (("echo x > ~/.claude/regency/station.json", "deny"),
+                          ("echo '{}' >> \"$HOME/.claude/regency/station.json\"", "deny"),
+                          ("cp /tmp/x ~/.claude/regency/station.json", "deny"),
+                          ("python -c \"open('station.json','w').write('{}')\"", "deny"),
+                          ("cat ~/.claude/regency/station.json", "allow"),
+                          ("python scripts/station.py ratify", "allow")):
+            got = verdict(respond(ev("PreToolUse", cmd, sid="s5")))
+            cases.append((got == want, f"AC10 station.json: {cmd!r} -> {got} (want {want})"))
         for cmd, want in (("echo '| JD-R9 | delete | `**` |' >> .guidelines/JD.md", "deny"),
                           ("sed -i 's/a/b/' .guidelines/JD.md", "deny"),
                           ("python -c \"open('JD.md','w').write('x')\"", "deny"),

@@ -4,8 +4,9 @@
 Decision record R4.4. One answer per call, first match wins:
 
   deny  .scope/          the Regent's raw material is read-only for agents          (ids.md, Terms)
-  deny  grant store      a JD.md, the grant fingerprints, a grant file the Regent named: only the Regent's
-                         words change them, through regency's hooks                  (library/judge.md, R15)
+  deny  grant store      a JD.md, the grant fingerprints, a grant file the Regent named, the ratified
+                         Makefile fingerprints (station.json): only the Regent's words change them, through
+                         regency's hooks or the yes the Regent gives a ratify --yes   (library/judge.md §6, R15)
   deny  act rewrite      an existing act is never rewritten: Order ORD-####, gate GT-## / GATE_*,
                          ladder plan LADDER_*, opinion, dated handoff — add a new one   (conventions §7)
   deny  generated block  a hand edit inside the shortcuts:state block of .shortcuts/README.md (F4, R7)
@@ -72,6 +73,10 @@ def respond(event):
     rel = wire.rel_posix(path, repo) or path.as_posix()
     if ".scope" in Path(rel).parts:
         return wire.permission("deny", f"{rel}: .scope/ is the Regent's raw material, read-only for agents (R4.6)")
+    if judge.is_store(path) and path.name == judge.STATION_NAME:
+        return wire.permission("deny", f"{rel} holds the Makefile fingerprints the Regent ratified: only the Regent "
+                                       "changes it, by 'ratify makefile' or a yes to station.py ratify --yes "
+                                       "(skills/station/SKILL.md, Make; library/judge.md §6)")
     if judge.is_store(path):
         return wire.permission("deny", f"{rel} holds the Regent's grants: only the Regent's own words change it, through "
                                        "a 'grant:' line or the Judge's pop-up (/regency:judge, library/judge.md)")
@@ -150,6 +155,13 @@ def selftest():
         outside = {"hook_event_name": "PreToolUse", "tool_name": "Edit", "session_id": "s1", "cwd": str(root),
                    "tool_input": {"file_path": str(rec)}}
         cases.append((verdict(respond(outside)) == "deny", "grant store: the fingerprint record -> deny"))
+        for tool in ("Write", "Edit"):
+            station = dict(outside, tool_name=tool, tool_input={"file_path": str(judge.station_file())})
+            out = respond(station)
+            cases.append((verdict(out) == "deny" and "ratify makefile" in out["hookSpecificOutput"]["permissionDecisionReason"],
+                          f"AC10 station.json, the ratified Makefiles: {tool} -> deny, naming how the Regent ratifies"))
+        cases.append((verdict(respond(ev("Write", "station.json"))) == "allow",
+                      "a station.json in a repository is no store: only the one beside judge.json"))
         cases.append((verdict(respond(ev("Write", g + "JD-notes.md"))) == "allow", "a name that only starts with JD passes"))
         cases.append((respond({"tool_name": "Bash", "tool_input": {"command": "ls"}}) is None, "other tools pass"))
         index = root / ".guidelines/.shortcuts/README.md"

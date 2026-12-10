@@ -64,6 +64,7 @@ SCOPE_WORDS = {"session": "session", "this session": "session", "repo": "repo", 
                "this repo": "repo", "machine": "machine", "this machine": "machine", "permanent": "machine"}
 LETTER = {"session": "S", "repo": "R", "machine": "M", "path": "P"}
 STORE_NAME = "JD.md"
+STATION_NAME = "station.json"
 BEGIN, END = "<!-- jd:grants -->", "<!-- /jd:grants -->"
 COLUMNS = ("id", "how", "where", "repo", "why", "by", "at")
 GRANT_LINE = re.compile(r"(?im)^[ \t`]*grant:[ \t]*(.+?)[ \t`]*$")
@@ -305,6 +306,12 @@ def judge_home():
 
 def record_file():
     return judge_home() / "judge.json"
+
+
+def station_file():
+    """The Regent's ratified Makefile fingerprints (skills/station/SKILL.md, "Make"), beside the grant record and guarded
+    as the grant stores are: station.py ratify --yes writes it, asked as consent, and the verb 'ratify makefile'."""
+    return judge_home() / STATION_NAME
 
 
 def load_record():
@@ -558,15 +565,16 @@ def ratify(repo, yes=False):
 
 
 def is_store(path):
-    """True for a file only the Regent's words may change: a JD.md, the fingerprint record, a named source."""
+    """True for a file only the Regent's words may change: a JD.md, the fingerprint record, a named source, the ratified
+    Makefile fingerprints (station.json)."""
     p = Path(path)
     if p.name == STORE_NAME or p.name.endswith(".grants.json"):
         return True
     k = key(p)
-    return k == key(record_file()) or k in {key(s) for s in sources()}
+    return k in (key(record_file()), key(station_file())) or k in {key(s) for s in sources()}
 
 
-STORE_NAMES = (STORE_NAME, "judge.json", ".grants.json")
+STORE_NAMES = (STORE_NAME, "judge.json", ".grants.json", STATION_NAME)
 
 
 # ---------- command line -----------------------------------------------------------------------
@@ -797,6 +805,9 @@ def selftest():
         cases.append((propose("push", ["main"], root) == "grant: push main for session -- <why>", "the push proposal line"))
         cases.append((is_store(store) and is_store(record_file()) and is_store(Path(tmp) / "notes" / "GRANTS.md")
                       and not is_store(root / "README.md"), "the stores only the Regent's words change"))
+        cases.append((is_store(station_file()) and station_file().parent == record_file().parent
+                      and not is_store(root / "station.json"),
+                      "the ratified Makefile fingerprints are a store too, beside judge.json (station-make T7)"))
         cases.append((propose("delete", [folder, root / "a.txt"], root) == "grant: delete Herança/** a.txt for session -- <why>"
                       and propose("history", [], root).startswith("grant: history ** "), "the Judge's proposal line"))
         if os.name != "nt":
