@@ -17,6 +17,9 @@ Commands
   scaffold [--write]              propose a mise.toml from the repository's stack; --write only when
                                   no mise config exists (never overwrites)
   line                            the station as one slice line (for a resume slice)
+  ratify   [--yes]                review the Makefile (read-only: file, includes, fingerprint, targets, every line
+                                  that runs while make reads); --yes is the Regent's ratification only: records
+                                  the fingerprint in ~/.claude/regency/station.json; exit 1 dynamic include, 2 none
   --selftest                      planted defects against a stub mise; needs no real mise
 
 Options for every command: --repo DIR (default: nearest .git above the current directory).
@@ -28,10 +31,16 @@ Rules it enforces
     MISE_TASK_RUN_AUTO_INSTALL=false and without MISE_YES; a missing tool is a FAIL for the Regent.
   - A floating pin (latest, stable, lts, nightly, system) is a WARN: QA evidence must be reproducible.
 
-Environment: REGENCY_MISE = the mise executable to use (a path, a .py stub, or `none` for absent).
+Make (skills/station/SKILL.md, "Make") is the second optional runner. A Makefile is ratified by its contents:
+SHA-256 over it and every literally included file, recorded by the Regent outside the repository; no make call
+reads an unratified or STALE Makefile, and every make call drops MAKEFLAGS, MFLAGS, GNUMAKEFLAGS and MAKEFILES.
+
+Environment: REGENCY_MISE = the mise executable to use (a path, a .py stub, or `none` for absent);
+REGENCY_MAKE = the make to use (a path, or `none` for absent); REGENCY_JUDGE_HOME = the folder of station.json.
 Pure standard library, Python 3.14+.
 """
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -188,6 +197,244 @@ def dep_spec(dep):
     if isinstance(dep, list):
         return [str(a) for a in dep]
     return shlex.split(str(dep))
+
+
+# ---------- Make, read through one door: ratified by its contents before any call --------------
+
+MAKEFILE_NAMES = ("GNUmakefile", "makefile", "Makefile")   # the order GNU make reads them in
+MAKE_ENV_DROP = ("MAKEFLAGS", "MFLAGS", "GNUMAKEFLAGS", "MAKEFILES")
+INCLUDE = re.compile(r"^\s*(?:override\s+)?(-include|sinclude|include)(?:\s+(.*))?$")
+DYNAMIC = re.compile(r"[$*?\[~]")
+RUNS_ON_READ = (("$(shell", "runs a command while make parses"), ("${shell", "runs a command while make parses"),
+                ("!=", "a shell assignment: runs while make parses"), ("$(file", "writes or reads a file while make parses"),
+                ("${file", "writes or reads a file while make parses"), ("$(eval", "builds Makefile text while make parses"),
+                ("${eval", "builds Makefile text while make parses"), ("$(guile", "runs Guile while make parses"),
+                ("$(MAKE)", "a recursive make: runs even under -n, -p or -q"),
+                ("${MAKE}", "a recursive make: runs even under -n, -p or -q"))
+TARGET = re.compile(r"^([^\t#:=][^:=]*?)\s*::?(?!=)(.*)$")
+ASSIGN = re.compile(r"^\s*(?:override\s+|export\s+)?[^\s:#=]+\s*(?::{1,3}=|[?+!]?=)")
+
+
+def make_cmd():
+    """The GNU make to call, or None: REGENCY_MAKE (a path, or `none` for absent), else make or gmake on PATH."""
+    raw = os.environ.get("REGENCY_MAKE", "").strip()
+    if raw.lower() == "none":
+        return None
+    found = raw or shutil.which("make") or shutil.which("gmake")
+    return [found] if found else None
+
+
+def make_env():
+    """Every make call's environment: nothing that adds flags or Makefiles behind the ratified file."""
+    env = dict(os.environ)
+    for name in MAKE_ENV_DROP:
+        env.pop(name, None)
+    return env
+
+
+def make_call(make, args, cwd, timeout=60):
+    """(exit code, stdout, stderr) of one make call; never raises. Never adds -e."""
+    try:
+        r = subprocess.run([*make, *args], cwd=str(cwd), env=make_env(), stdin=subprocess.DEVNULL,
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
+        return r.returncode, r.stdout, r.stderr
+    except subprocess.TimeoutExpired:
+        return 124, "", f"timed out after {timeout}s"
+    except OSError as e:
+        return 127, "", f"{type(e).__name__}: {e}"
+
+
+def make_version(make):
+    """'GNU Make 4.3' read from `make --version` in an empty folder (it reads no Makefile), or None for another make."""
+    if not make:
+        return None
+    with tempfile.TemporaryDirectory() as empty:
+        code, out, _ = make_call(make, ["--version"], empty, timeout=15)
+    line = first_line(out)
+    return line if code == 0 and line.startswith("GNU Make") else None
+
+
+def makefile(repo):
+    return next((repo / n for n in MAKEFILE_NAMES if (repo / n).is_file()), None)
+
+
+def logical_lines(text):
+    """(line number, text) of each logical line: backslash-newline joined, the comment cut."""
+    out, buf, start = [], "", 0
+    for n, raw in enumerate(text.splitlines(), 1):
+        if not buf:
+            start = n
+        if raw.endswith("\\") and not raw.endswith("\\\\"):
+            buf += raw[:-1] + " "
+            continue
+        out.append((start, buf + raw))
+        buf = ""
+    if buf:
+        out.append((start, buf))
+    return out
+
+
+def includes_of(text):
+    """([literal names], [dynamic lines]) of the include directives outside recipes."""
+    names, dynamic = [], []
+    for n, line in logical_lines(text):
+        if line.startswith("\t"):
+            continue
+        m = INCLUDE.match(re.sub(r"(?<!\\)#.*$", "", line))
+        if not m:
+            continue
+        words = (m.group(2) or "").split()
+        if any(DYNAMIC.search(w) for w in words):
+            dynamic.append(f"line {n}: {line.strip()[:120]}")
+        else:
+            names += words
+    return names, dynamic
+
+
+def fingerprint(repo):
+    """The Makefile's fingerprint as {file, sha256, includes, dynamic}, or None without a Makefile.
+
+    SHA-256 over the Makefile and every file an include line names literally, followed into those files, each as
+    its name and its bytes (`absent` when it does not exist). A dynamic include leaves `dynamic` non-empty: such a
+    Makefile cannot be ratified."""
+    mk = makefile(repo)
+    if not mk:
+        return None
+    digest, seen, order, dynamic = hashlib.sha256(), set(), [mk.name], []
+    queue = [mk.name]
+    while queue:
+        name = queue.pop(0)
+        path = Path(name) if Path(name).is_absolute() else repo / name
+        key = norm(path)
+        if key in seen:
+            continue
+        seen.add(key)
+        try:
+            data = path.read_bytes()
+        except OSError:
+            data = None
+        digest.update(name.encode("utf-8") + b"\0" + (b"absent" if data is None else data) + b"\0")
+        if data is None:
+            continue
+        found, dyn = includes_of(data.decode("utf-8", errors="replace"))
+        dynamic += [f"{name} {d}" for d in dyn]
+        for inc in found:
+            if inc not in order:
+                order.append(inc)
+            queue.append(inc)
+    return {"file": mk.name, "sha256": digest.hexdigest(), "includes": order[1:], "dynamic": dynamic}
+
+
+def station_home():
+    """The machine-level folder the Judge's record lives in; REGENCY_JUDGE_HOME moves both (tests never touch home)."""
+    import judge  # noqa: E402 - one rule for where the Regent's records live
+    return judge.judge_home()
+
+
+def store_file():
+    return station_home() / "station.json"
+
+
+def load_store():
+    try:
+        data = json.loads(store_file().read_text(encoding="utf-8"))
+        return dict(data.get("repos", {})) if isinstance(data, dict) else {}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+def repo_key(repo):
+    return os.path.realpath(str(repo))
+
+
+def ratification(repo, fp=None):
+    """('ratified' | 'STALE' | 'unratified' | 'dynamic' | None, record or None, fingerprint)."""
+    fp = fingerprint(repo) if fp is None else fp
+    if not fp:
+        return None, None, None
+    if fp["dynamic"]:
+        return "dynamic", None, fp
+    rec = load_store().get(repo_key(repo))
+    if not rec:
+        return "unratified", None, fp
+    same = rec.get("sha256") == fp["sha256"] and rec.get("file") == fp["file"]
+    return ("ratified" if same else "STALE"), rec, fp
+
+
+def flagged_lines(repo, fp):
+    """[(file, line number, why, text)] of every line that runs while make reads, in the Makefile and its includes."""
+    out = []
+    for name in [fp["file"], *fp["includes"]]:
+        path = Path(name) if Path(name).is_absolute() else repo / name
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        for n, line in logical_lines(text):
+            body = re.sub(r"(?<!\\)#.*$", "", line) if not line.startswith("\t") else line
+            if line.startswith("\t") and line[1:].lstrip("@-").startswith("+"):
+                out.append((name, n, "a + recipe: runs even under -n, -p or -q", line.strip()[:120]))
+                continue
+            why = next((w for mark, w in RUNS_ON_READ if mark in body), None)
+            if why:
+                out.append((name, n, why, line.strip()[:120]))
+    return out
+
+
+def text_targets(repo, fp):
+    """The explicit targets named in the Makefile's text, read without make (for the review only)."""
+    seen = []
+    for name in [fp["file"], *fp["includes"]]:
+        path = Path(name) if Path(name).is_absolute() else repo / name
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        for _, line in logical_lines(text):
+            m = TARGET.match(re.sub(r"(?<!\\)#.*$", "", line))
+            if m and not INCLUDE.match(line) and not ASSIGN.match(line) and "=" not in m.group(1):
+                for t in m.group(1).split():
+                    if not t.startswith(".") and "%" not in t and t not in seen:
+                        seen.append(t)
+    return seen
+
+
+def cmd_ratify(repo, yes):
+    """The review (read-only), or with --yes the Regent's ratification recorded in station.json."""
+    state, rec, fp = ratification(repo)
+    if not fp:
+        print("ratify: no Makefile (GNUmakefile, makefile, Makefile) in this repository")
+        return 2
+    print(f"Makefile   {fp['file']}")
+    for inc in fp["includes"]:
+        path = Path(inc) if Path(inc).is_absolute() else repo / inc
+        print(f"include    {inc}{'' if path.is_file() else '  (absent: fingerprinted as absent)'}")
+    print(f"sha256     {fp['sha256']}")
+    print(f"record     {state}" + (f" (ratified by {rec.get('by', '?')} on {rec.get('on', '?')})" if rec else ""))
+    if fp["dynamic"]:
+        for d in fp["dynamic"]:
+            print(f"DYNAMIC    {d}")
+        print("ratify: a dynamic include cannot be fingerprinted; the Makefile cannot be ratified (name every include literally)")
+        return 1
+    targets = text_targets(repo, fp)
+    print(f"targets    {', '.join(targets) or 'none read'}")
+    flags = flagged_lines(repo, fp)
+    for name, n, why, text in flags:
+        print(f"RUNS       {name}:{n}  {why}  | {text}")
+    print(f"           {len(flags)} line(s) run while make reads the file: read each before ratifying")
+    if not yes:
+        print("ratify: review only, nothing recorded; the Regent ratifies with `station.py ratify --yes` or `ratify makefile`")
+        return 0
+    if state == "ratified":
+        print("ratify: already ratified with this fingerprint; nothing to record")
+        return 0
+    store = {"repos": load_store()}
+    store["repos"][repo_key(repo)] = {"file": fp["file"], "sha256": fp["sha256"], "includes": fp["includes"],
+                                      "by": "the Regent", "on": wire.now()}
+    store_file().parent.mkdir(parents=True, exist_ok=True)
+    wire.atomic_write(store_file(), json.dumps(store, indent=2, ensure_ascii=False) + "\n")
+    print(f"ratify: recorded {fp['file']} {fp['sha256'][:12]} as the Regent's in {store_file()}")
+    return 0
 
 
 # ---------- check: the station gate (read-only) -----------------------------------------------
@@ -672,10 +919,68 @@ def selftest():
             (root / "mise.toml").unlink()
             code, _ = captured(cmd_scaffold, root, True)
             cases.append((code == 0 and "[tasks.gate]" in read(root, "mise.toml"), "scaffold --write creates mise.toml when absent"))
+            cases += make_cases(tmp / "make")
             return wire.check(cases)
     finally:
         os.environ.clear()
         os.environ.update(keep)
+
+
+def make_cases(tmp):
+    """Acceptance criteria of station-make, each in a throwaway git repository with a temporary home."""
+    tmp.mkdir(parents=True)
+    home = tmp / "home"
+    os.environ.update({"HOME": str(home), "REGENCY_JUDGE_HOME": str(home / ".claude" / "regency"), "REGENCY_MISE": "none"})
+    os.environ.pop("REGENCY_MAKE", None)
+    cases = []
+
+    def repo(name, text, **extra):
+        root = tmp / name
+        root.mkdir()
+        subprocess.run(["git", "init", "-q", str(root)], capture_output=True)
+        (root / "Makefile").write_text(text.replace("$T", str(root)), encoding="utf-8")
+        for rel, body in extra.items():
+            (root / rel.replace("__", ".")).write_text(body, encoding="utf-8")
+        return root
+
+    def store_bytes():
+        return store_file().read_bytes() if store_file().is_file() else b""
+
+    # AC 3: the review is read-only
+    t = repo("review", "X := $(shell touch $T/ran)\ninclude common.mk\n.PHONY: gate\ngate: a\na:\n\t+@echo a\n",
+             common__mk="Y = 1\n")
+    before = store_bytes()
+    code, text = captured(cmd_ratify, t, False)
+    fp = fingerprint(t)
+    cases.append((code == 0 and fp["sha256"] in text and "$(shell" in text and "+ recipe" in text
+                  and store_bytes() == before and not (t / "ran").exists(),
+                  "AC3 ratify review: fingerprint and the $(shell and + lines shown; station.json unchanged; nothing ran"))
+
+    # AC 4: ratify, then STALE on a byte of the Makefile or of a literal include
+    code, _ = captured(cmd_ratify, t, True)
+    cases.append((code == 0 and ratification(t)[0] == "ratified" and not (t / "ran").exists(),
+                  "AC4 ratify --yes records the fingerprint; make is not called"))
+    mk = t / "Makefile"
+    mk.write_bytes(mk.read_bytes() + b"#")
+    cases.append((ratification(t)[0] == "STALE", "AC4 one byte of the Makefile changed: STALE"))
+    captured(cmd_ratify, t, True)
+    (t / "common.mk").write_text("Y = 2\n", encoding="utf-8")
+    cases.append((ratification(t)[0] == "STALE", "AC4 one byte of a literally included file changed: STALE"))
+    cases.append((repo_key(t) in json.loads(store_file().read_text(encoding="utf-8"))["repos"]
+                   and norm(store_file()).startswith(norm(home)), "AC4 the record is keyed by the repository's path, under the temporary home"))
+
+    # AC 5: a dynamic include cannot be ratified
+    d = repo("dynamic", "X = extra\ninclude $(X).mk\ngate: ;\n")
+    before = store_bytes()
+    code, text = captured(cmd_ratify, d, True)
+    cases.append((code == 1 and "DYNAMIC" in text and store_bytes() == before and ratification(d)[0] == "dynamic",
+                  "AC5 dynamic include: ratify --yes records nothing (exit 1)"))
+    nested = repo("nested", "include a.mk\n", a__mk="include b.mk\n", b__mk="B = 1\n")
+    first = fingerprint(nested)["sha256"]
+    (nested / "b.mk").write_text("B = 2\n", encoding="utf-8")
+    cases.append((fingerprint(nested)["includes"] == ["a.mk", "b.mk"] and fingerprint(nested)["sha256"] != first,
+                  "an include inside an include is fingerprinted too"))
+    return cases
 
 
 # ---------- entry ----------------------------------------------------------------------------
@@ -683,7 +988,7 @@ def selftest():
 def main(argv):
     if "--selftest" in argv:
         return selftest()
-    if not argv or argv[0] in ("-h", "--help") or argv[0] not in ("check", "gate", "scaffold", "line"):
+    if not argv or argv[0] in ("-h", "--help") or argv[0] not in ("check", "gate", "scaffold", "line", "ratify"):
         print(__doc__)
         return 0 if argv and argv[0] in ("-h", "--help") else 2
     cmd, rest = argv[0], argv[1:]
@@ -703,6 +1008,8 @@ def main(argv):
         return cmd_gate(repo, opts.get("task", GATE_TASK), opts.get("log"), int(opts.get("timeout", "1800")))
     if cmd == "scaffold":
         return cmd_scaffold(repo, "--write" in flags)
+    if cmd == "ratify":
+        return cmd_ratify(repo, "--yes" in flags)
     print(station_line(repo))
     return 0
 
