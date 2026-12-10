@@ -1,7 +1,7 @@
 ---
 name: station
-description: "Regency station: mise-en-place before a pass. Check that the station is prepped before the first ticket (toolchain pinned and installed, mise config trusted by the Regent, gate declared as tasks, ledger entry for the unit, lineage resolving, no STALE slice), run the mechanical gate through mise with one verdict per check, or propose a mise.toml from the repository's stack. mise (mise.jdx.dev) is optional: without it the regency items still run. Use for /regency:station[:check|gate|scaffold|line], before a team pass, or when asked 'is the station ready', 'prep the station', 'run the gate', 'set up mise'."
-argument-hint: "[check [unit] | gate [task] | scaffold [write] | line]"
+description: "Regency station: mise-en-place before a pass. Check that the station is prepped before the first ticket (toolchain pinned and installed, mise config trusted by the Regent, a Makefile the Regent ratified by its contents, gate declared as tasks or targets, ledger entry for the unit, lineage resolving, no STALE slice), run the mechanical gate through mise or Make with one verdict per check, or propose a mise.toml or a Makefile from the repository's stack. mise and Make are optional: without them the regency items still run. Use for /regency:station[:check|gate|scaffold|scaffold-makefile|ratify|line], before a team pass, or when asked 'is the station ready', 'prep the station', 'run the gate', 'set up mise', 'add a Makefile'."
+argument-hint: "[check [unit] | gate [task] [runner] | scaffold [write] | scaffold-makefile [write] | ratify [yes] | line]"
 ---
 
 # station — prep before service
@@ -19,14 +19,18 @@ Two layers, one script, `scripts/station.py`:
 |---|---|---|
 | discipline (regency) | `ledger`, `lineage`, `stale`, `f0` | nothing beyond regency |
 | instrument (mise) | `mise`, `config`, `trust`, `tools`, `lock`, `tasks`, `gate-task` | mise on PATH; optional |
+| instrument (Make) | `make`, `makefile`, `ratified`, `make-gate` | GNU make on PATH and a Makefile; optional |
 
 ## Commands
 
 ```bash
 python <regency-root>/scripts/station.py check --unit M03.S02.T04   # the station gate; read-only
-python <regency-root>/scripts/station.py gate [--task gate] [--log FILE]
+python <regency-root>/scripts/station.py gate [--task gate] [--runner mise|make] [--log FILE]
 python <regency-root>/scripts/station.py scaffold            # print a proposed mise.toml
 python <regency-root>/scripts/station.py scaffold --write    # write it, only when no mise config exists
+python <regency-root>/scripts/station.py scaffold-makefile [--write]   # the same for a Makefile
+python <regency-root>/scripts/station.py ratify              # review the Makefile; read-only
+python <regency-root>/scripts/station.py ratify --yes        # the Regent's ratification only
 python <regency-root>/scripts/station.py line                # the station as one slice line
 python <regency-root>/scripts/station.py --selftest
 ```
@@ -51,6 +55,8 @@ Who owns a FAIL:
 | `trust` | Regent | the Regent reviews the config and runs `mise trust` |
 | `tools` | Regent | the Regent runs `mise install` |
 | `tasks` | DV, by a returned task | a config that `mise tasks validate` accepts |
+| `makefile` | DV, by a returned task | every include named literally |
+| `ratified` | Regent | the Regent reviews (`station.py ratify`) and ratifies |
 | `ledger` | PO | the unit listed in `.shortcuts/.virtual/ongoing.json` |
 | `lineage` | Regent | `vp.py check` clean (never "fix" the manifest unasked) |
 
@@ -61,12 +67,12 @@ Read it from the Pass Declaration (team check 4, stages 2–3); do not restate i
 
 1. **Step 0, after `vp.py ongoing` and `vp.py trace`:** run `station.py check --unit <unit>`. Paste the
    FAIL and WARN lines into `defects`. A red station decides the pass as `HOLD`, by its first FAIL.
-2. **Step 5, the gate:** when `check` reports `gate-task OK`, run `station.py gate --log <new file>` instead
-   of the checks by hand. Every dependency of the gate task is one check with its own verdict; a red gate
-   returns the log to DV and consumes neither QA nor the human. Without a gate task, the parts run by hand
-   and are declared `manual`, as before.
+2. **Step 5, the gate:** when `check` reports `gate-task OK` or `make-gate OK`, run `station.py gate --log
+   <new file>` instead of the checks by hand. Every dependency of the gate task (or prerequisite of the `gate`
+   target) is one check with its own verdict; a red gate returns the log to DV and consumes neither QA nor the
+   human. Without either, the parts run by hand and are declared `manual`, as before.
 3. **The review packet, item 2 (the gate result):** the gate log. Its header records the mise version and
-   the toolchain, so QA's evidence names what it ran on.
+   the toolchain, or GNU make's version and the Makefile's fingerprint, so QA's evidence names what it ran on.
 
 ## Rules
 
@@ -83,10 +89,78 @@ Read it from the Pass Declaration (team check 4, stages 2–3); do not restate i
   and never over an existing config. After it: the Regent reviews, trusts, installs, locks.
 - **A gate log is an act.** `gate --log` refuses an existing file; name a new one.
 
+## Make
+
+**Runner-neutral.** The instrument layer has two runners, mise and Make, each optional. Without either, the regency
+items still run and the gate is declared `manual`. regency never requires make; installing it is installing system
+software and is never granted (conventions §5).
+
+**Detection.** The Makefile is the file GNU make would read in the repository root: `GNUmakefile`, `makefile`,
+`Makefile`, the first that exists. Only GNU make is read; another make on PATH is `SKIP make`.
+
+**Ratified by its contents.** Reading a Makefile with make runs it: `$(shell …)` and `!=` run while make parses, and
+recipe lines marked `+` or holding `$(MAKE)` run even under `-n`, `-p` or `-q`. So `station.py` fingerprints the
+Makefile before any make call that reads it: SHA-256 over its bytes and over every file an `include`, `-include` or
+`sinclude` line names literally, followed into those files. An include whose name holds `$`, a glob or `~` cannot be
+fingerprinted: the Makefile cannot be ratified and reads `FAIL makefile`.
+
+- The record lives outside the repository, beside the Judge's: `~/.claude/regency/station.json`, one entry per
+  repository's absolute path: `{file, sha256, includes, by, on}`. A fresh machine or a cloud session has no entry, so
+  the Makefile reads unratified until the Regent ratifies it there.
+- Any change to a fingerprinted file makes it **STALE**: no make call, by the station or by an agent, until the Regent
+  ratifies it again. `hook-hazard.py` asks before an agent's `make` on an unratified or STALE Makefile, as `consent`,
+  never granted.
+- Only the Regent ratifies: the verb `ratify makefile` (conventions §9), or the Regent's yes to `station.py ratify
+  --yes`, which `hook-hazard.py` asks for as `consent` and no grant covers. `station.py ratify` without `--yes` is the
+  review: the file, its includes, the fingerprint, the targets, and every line that runs while make reads
+  (`$(shell`, `!=`, `$(file`, `$(eval`, a `+` recipe, `$(MAKE)`), read as text without calling make.
+- The store is protected as the grant stores are (`library/judge.md` §6).
+
+**Every make call** runs with `MAKEFLAGS`, `MFLAGS`, `GNUMAKEFLAGS` and `MAKEFILES` removed from the environment, with
+`-f <the fingerprinted file>`, and without `-e`, so what runs is what was ratified. Before ratification the one call is
+`make --version`, from an empty folder: it reads no Makefile.
+
+**`check`.** `SKIP` while make is absent or no Makefile exists:
+
+| Item | OK | WARN | FAIL |
+|---|---|---|---|
+| `make` | GNU make on PATH, its version | — | — |
+| `makefile` | found, every include literal | — | a dynamic include |
+| `ratified` | fingerprint equals the record | — | unratified or STALE: the Regent ratifies |
+| `make-gate` | a `gate` target with prerequisites | no `gate` target | — |
+
+`make-gate` is read from `make -pRrq -f <file> :` only once `ratified` is OK; otherwise it is `SKIP`.
+
+**`gate`.** `--runner mise|make`; without it, mise when its gate task exists, else Make. Through Make: refuse (exit 3)
+an unratified or STALE Makefile; then each prerequisite of `gate` runs as `make -f <file> <prerequisite>`, one verdict
+each, and the gate's own recipe last when it has one (its prerequisites held with `-o`). The fingerprint is read
+again before every call: a Makefile a recipe changed stops the gate (exit 3). Log header: `GNU make <version> ·
+Makefile <sha256[:12]>`.
+
+**`scaffold-makefile [--write]`.** Proposes a Makefile from the stack `scaffold` reads: one target per test command,
+`gate` depending on them, `.PHONY` for each. `--write` only when the Regent asked and no Makefile exists; it never
+overwrites. The written file is unratified: the Regent reviews it and ratifies it.
+
+**`line`.** Names the runner: `make <version> · ratified|STALE|unratified · gate -> n check(s)`.
+
+**Targets and the Judge.** On a ratified Makefile, `hook-hazard.py` reads `make -n -f <file> <target>` as if its lines
+were typed, so a recipe's `delete`, `discard`, `history` or `layout` act asks and is covered by an ordinary grant.
+When the same target asks a second time in a session, the Judge proposes the grant that would cover it in its pop-up;
+the Regent picks the scope or says No. The grant kinds stay as they are.
+
+**regency's own Makefile** (repository root, never shipped): `PYTHON ?= python`; `gate`, whose prerequisites are CI's
+checks (`build-check`, `conventions`, `doctor`); and `resume`, the return inputs of conventions §10 in order. It is
+ratified like any other.
+
+Limits, stated: the ratification stops at the Makefile and its literal includes, as mise trust stops at its config;
+what a recipe calls is not fingerprinted. A rule that remakes an included file and restarts make is not followed.
+A relative include is read from the repository root; make's search of its include directories is not.
+
 ## Exit codes
 
 | Command | 0 | 1 | 2 | 3 |
 |---|---|---|---|---|
 | `check` | green or amber | red | — | — |
-| `gate` | green | red | cannot run (no mise, no config, no gate task, log exists) | refused: untrusted |
-| `scaffold` | printed or written | a config already exists (`--write`) | — | — |
+| `gate` | green | red | cannot run (no runner, no config or Makefile, no gate task or target, log exists) | refused: untrusted, or a Makefile unratified, STALE or dynamic |
+| `scaffold`, `scaffold-makefile` | printed or written | a config or Makefile already exists (`--write`) | — | — |
+| `ratify` | reviewed or ratified | cannot be ratified (a dynamic include) | no Makefile | — |

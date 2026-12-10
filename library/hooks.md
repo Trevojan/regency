@@ -119,8 +119,8 @@ read as the act itself. `hook-journal.py` reads git verbs the same way.
 | `delete` | `rm`, `Remove-Item`, `git clean -f`, `git branch -D`, `find -delete`, `DROP TABLE` | ask | file paths yes; SQL, docker, disk tools never |
 | `layout` | `git worktree add/remove` | ask | yes, with `**` |
 | `install` | `sudo …`, `apt-get install`, `brew install`, `winget install` | ask | never |
-| `consent` | `packs.py ratify --yes`, `judge.py ratify --yes` | ask | never |
-| grant store | a redirect into, or a non-reading command naming, a `JD.md`, `judge.json` or session grants | **deny** | never |
+| `consent` | `packs.py ratify --yes`, `judge.py ratify --yes`; `station.py ratify --yes` from `station-make` T7 | ask | never |
+| grant store | a redirect into, or a non-reading command naming, a `JD.md`, `judge.json` or session grants; `station.json` from `station-make` T7 | **deny** | never |
 
 Commands are tokenised by `guard-push.py`'s quote-aware splitter: text inside a commit message or an
 `echo` is not a command; `bash -c "…"` is read inside. Every segment of a chain is judged: a confirmed
@@ -381,6 +381,7 @@ fails open on a surface becomes visible (R11.11; `library/health.md` §6).
 | `<state>/sessions/<session>.grants.json` | verbs, judge (`grant:` lines, the Judge's pop-up) | hazard (`judge.covers`) | machine, outside any repository |
 | `<guidelines>/JD.md`, `~/.claude/regency/JD.md`, named grant files | verbs, judge — never by hand unless ratified | hazard (`judge.covers`), `judge.py list` | project (`JD.md`, committed) or machine |
 | `~/.claude/regency/judge.json` | verbs, judge, `judge.py ratify --yes` | every grant check (fingerprints, sources) | machine, outside any repository |
+| `~/.claude/regency/station.json` | `station.py ratify --yes` (the Regent's yes); verbs on `ratify makefile` from `station-make` T8 | `station.py` before any make call that reads a Makefile | machine, outside any repository |
 | `<state>/sessions/<session>.cloud.json` | verbs | hazard | machine, outside any repository |
 | `<git folder>/regency-hooks/` (marked `regency:hook-refs`), `env` in `.claude/settings.local.json` | `hook-refs.py` (`SessionStart`, `--install`; `--uninstall` takes out only these) | git, in what Claude Code starts | the clone and the folder a session opens in, never committed; never replaces a `GIT_CONFIG_*` it did not write |
 | `<state>/heartbeats/<script>.<event>` | every hook (`hook_wire.serve`) | `health.py hooks` | machine, outside any repository |
