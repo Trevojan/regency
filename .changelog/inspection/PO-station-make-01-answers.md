@@ -12,3 +12,14 @@ force where they differ.
 
 The pass still holds at F0 until the Regent ratifies or rewords the draft norm (§2 of the frame) and answers Q4-Q11.
 A single answer "the recommendations" settles Q4-Q9 and Q11 as the frame recommends; Q10 (the version) has none.
+
+## Second answer (the Regent, 2026-12-10), in force
+
+| Q | Answer |
+|---|---|
+| Q3 | (b) ratified by the Regent. |
+| Q4-Q9, Q11 | the frame's recommendations, accepted by the Regent: Q4 (a) `~/.claude/regency/station.json`; Q5 (a) the verb `ratify makefile` plus a yes to `station.py ratify --yes` asked as `consent`; Q6 (a) mise when its gate task exists, else Make, `--runner` overrides; Q7 (a) GNU make only; Q8 (c) `gate` and the return chain, as two targets; Q9 (a) repository only; Q11 high, max tolerable severity low. |
+| Q10 | settled by conventions §13, as the Regent pointed: an extension of the station inside the existing trust rules (the Judge's fingerprints, consent) is a content change, `+b`: **3.5**. Precedent: grant-latest's new rules shipped as 3.4 (the Regent, 2026-12-02). |
+
+Every question is answered. The draft norm (frame §2) is built with these answers and its final text comes to the Regent
+in the review packet to ratify or reword; nothing merges past `cloud` before that.
