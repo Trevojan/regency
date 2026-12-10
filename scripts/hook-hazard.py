@@ -655,7 +655,8 @@ def respond(event):
     command = wire.tool_input(event).get("command", "")
     cwd = event.get("cwd") or os.getcwd()
     repo = wire.repo_root(Path(cwd))
-    found_all = acts(command, cwd, root=repo, deadline=time.monotonic() + judge.WALK_SECONDS)
+    deadline = time.monotonic() + judge.WALK_SECONDS
+    found_all = acts(command, cwd, root=repo, deadline=deadline)
     writes = [label for kind, label, _ in found_all if kind == "cloud-write"]
     missing = [c for c in writes if c not in confirmed(event)]
     if missing:
@@ -678,6 +679,8 @@ def respond(event):
     reason = f"{kind}: '{label}' needs the Regent's yes (conventions §5)"
     if paths is not None and None in paths:
         reason += ". No script can tell where it lands, so no grant covers it"
+        if time.monotonic() > deadline:  # the search below its folders ran out of time, not of readable paths
+            reason += f": the search for where it lands ran out of its {max(judge.WALK_SECONDS, 0):g} s"
     elif paths is not None:
         reason += f". No grant covers it; the Judge proposes '{judge.propose(kind, paths, repo)}' (/regency:judge)"
     stale = judge.stale(repo)
@@ -1174,8 +1177,10 @@ def glob_reading_cases(tmp, ev, verdict, reason):
     budget, judge.WALK_SECONDS = judge.WALK_SECONDS, -1.0
     got, _, why = timed("rm -f x*")
     judge.WALK_SECONDS = budget
-    cases.append((got == "ask" and "No script can tell" in why,
-                  "a glob on the root the reader has no time left to read asks: rm -f x*"))
+    cases.append((got == "ask" and "No script can tell" in why and "ran out of" in why,
+                  "a glob on the root the reader has no time left to read asks, and says time ran out: rm -f x*"))
+    got, _, why = timed(f"rm -rf src/{'[' * (PART_READ + 1)}")
+    cases.append(("ran out of" not in why, "a glob too long to read asks without saying time ran out"))
     try:
         picker("v/x*", deadline=time.monotonic() - 1)
         unread = False
