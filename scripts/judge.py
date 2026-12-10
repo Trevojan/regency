@@ -589,12 +589,14 @@ def main(argv):
     if mode == "check" and len(args) >= 3:
         kind = args[1]
         paths = args[2:] if kind == "push" else [Path.cwd() / a for a in args[2:]]  # its '..' stay for relative() to settle
-        if kind == "delete":  # removing a folder reaches the repositories nested below it, and the root its own .git, as the guard reads it
-            deadline = time.monotonic() + WALK_SECONDS
-            for p in list(paths):
-                found = repositories_below(p, repo, deadline=deadline)
-                paths += [None] if found is None else found
-                paths += own_git_below(p, repo)
+        if kind == "delete":  # where 'rm -rf <paths>' lands, read by the guard itself: a glob as bash expands it, the
+            # repositories nested below, the root's own .git; so check and the ask never disagree
+            import importlib.util
+            spec = importlib.util.spec_from_file_location("hook_hazard", Path(__file__).resolve().parent / "hook-hazard.py")
+            hazard = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(hazard)
+            paths = hazard.act_paths("delete", "rm", ["rm", "-rf", "--", *args[2:]], str(Path.cwd()), repo,
+                                     time.monotonic() + WALK_SECONDS)
         if None in paths:
             print("no grant covers it: no script could tell, in time, every repository it reaches")
             return 1
@@ -793,6 +795,8 @@ def landing_cases(tmp, root, event):
                   "check answers as the guard does: a '..' after a link climbs from where the link leads"))
     cases.append((check(".") == 1 and check("src") == 0,
                   "check answers as the guard does: removing a folder reaches the repositories nested below it"))
+    cases.append((check("ne*") == 1 and check("*") == 1 and check("sr*") == 0,
+                  "check reads a glob as the guard does: the folders it picks, so one that reaches a nested repository asks"))
     (nested / "deep" / ".git").mkdir(parents=True)  # below a repository already found: not searched
     (root / "src").mkdir(exist_ok=True)
     (root / "src" / "away").symlink_to(Path(tmp) / "other", target_is_directory=True)  # a link below: not followed
