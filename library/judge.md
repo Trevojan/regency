@@ -94,8 +94,8 @@ folder the wildcard picks, and a repository nested in it is not seen: `rm -rf sr
 passes a folder the hook's user cannot read, which a removal run as that user cannot go below either (one under `sudo`
 can: N16), and ends at each repository it finds; one that runs past the line's 3 seconds places nothing, so the act asks,
 as does a glob whose part is not read by then or is longer than 4,096 characters (`library/hooks.md` §2).
-`judge.py check delete` looks below the paths it is given the same way, the root's `.git` included, and reads a glob as
-a plain name: it answers for what a shell expanded, not as the guard reads the glob.
+`judge.py check delete` answers as the guard reads `rm -rf` on the paths it is given (`hook-hazard.act_paths`): below
+them the same way, the root's `.git` included, and a glob as the guard reads it.
 
 A path no script can place is covered by no grant, `**` included: `"$d"`, `$( )`, backticks, `xargs`, `env -C`, `GIT_DIR`,
 `GIT_WORK_TREE`, `core.worktree`, a `cd` to an unknown place or after `( )`, a git act in a folder no script can know
