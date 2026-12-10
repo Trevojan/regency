@@ -64,6 +64,10 @@ from its brief; a UI rule changes there first, then in code.
   open-questions queue (blockers first). Only a true blocker stops the work.
 - **Exception: a documented decision.** If the work would reverse an accepted ADR, a business
   rule or a stated scope, stop and ask **now** with a pop-up. Do not undo a decision silently.
+- **A correction is not a question** (the Regent, 2026-12-10). When a found issue has a fix, and refusing it would
+  leave the harness worse (a guard with a hole, a check that lies, a store left open), do not ask whether to fix it:
+  record it as an error, build the fix, and bring the fix to the Regent to ratify or modify. Declining to start work on
+  a found issue is out of scope for regency. The Regent's questions are for real choices between sound options.
 - **Ask in pop-ups** (the interactive question tool) whenever a decision is the Regent's:
   at least two options, a free-text way out, concise. Read **both** the marked option and the free
   text of every answer — the free text may add a change, cut an answer short, or say *do not proceed*.
