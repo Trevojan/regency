@@ -327,7 +327,8 @@ Every message of the Regent opens a pass. The hook:
 1. records the cloud commands quoted in the message as the pass's confirmed writes (replacing the last
    list; a message with none clears it);
 2. records every line that opens with `grant:` as the Regent's grant (`judge.record`), and ratifies every
-   changed grant store when the message opens with a ratify verb (conventions §9);
+   changed grant store when the message opens with a ratify verb (conventions §9), naming the rows it
+   ratified, any `push` row first;
 3. otherwise, for a message of 80 characters or fewer that opens with a verb, adds one line:
    `Regent verb 'prossiga' = work the whole queue -> /regency:proceed (conventions §9)`.
 

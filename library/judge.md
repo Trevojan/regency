@@ -158,7 +158,8 @@ Every time a hook writes the Regent's grant into a file store, `~/.claude/regenc
 fingerprint of its table. A store whose table changed any other way (a pull, the Regent's hand edit, an agent's shell)
 reads **STALE**: it grants nothing, `hook-hazard.py` says so in its ask, and no new grant lands on it. It grants again
 when the Regent says `ratify grants` (conventions §9) or approves `judge.py ratify --yes`, which `hook-hazard.py` asks
-for as consent. `judge.py ratify` without `--yes` is the review: the rows as they stand.
+for as consent. `judge.py ratify` without `--yes` is the review: the rows as they stand. The verb's context line names
+the rows it ratified, a `push` row first, since one opens `main` to every session of the repository.
 
 Revoking needs nobody (`judge.py revoke <id>`): it only narrows, and it keeps a ratified store ratified. A shell inside
 the session reaches that session's grants too.

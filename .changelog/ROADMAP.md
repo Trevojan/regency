@@ -162,7 +162,8 @@ the Regent's merge of `testing` into `main` (done 2026-10-29).
 - `health.py copies` says each installed copy loads its skills and hooks, but a synced copy shadowed by a local install
   does not load (2026-11-06): it reads the disk, not `claude plugin list`.
 - `ratify grants` shows a count, not the rows: a `push` row that arrived outside the hooks opens `main` for every session
-  of the repository on that one verb (QA, 2026-11-06).
+  of the repository on that one verb (QA, 2026-11-06). Fixed on `cloud`
+  (2026-12-10, in review): the verb's line names the rows it ratified, a `push` row first.
 - `/regency:station` reporting `hook-refs.py`: installed, current, or kept out, and whether this session's shells have the
   setting.
 - `hook-hazard.py` reads force from text, so a wrapped or continued force-push outside `main` is not asked about. It also
