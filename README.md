@@ -10,7 +10,7 @@
 <p align="center">
 <!-- regency:badges:begin -->
   <a href="#versioning"><img alt="version: 3.4" src="https://img.shields.io/badge/regency-3.4-00D7FF?style=flat-square&labelColor=000000"></a>
-  <a href="#api-surface"><img alt="commands: 72" src="https://img.shields.io/badge/commands-72-A66CFF?style=flat-square&labelColor=000000"></a>
+  <a href="#api-surface"><img alt="commands: 74" src="https://img.shields.io/badge/commands-74-A66CFF?style=flat-square&labelColor=000000"></a>
   <a href="#api-surface"><img alt="skills: 26" src="https://img.shields.io/badge/skills-26-8FD3FF?style=flat-square&labelColor=000000"></a>
 <!-- regency:badges:end -->
   <a href="#requirements"><img alt="Claude Code 2.1.201 or later" src="https://img.shields.io/badge/Claude%20Code-%E2%89%A5%202.1.201-00D7FF?style=flat-square&labelColor=000000&logo=claude&logoColor=00D7FF"></a>
@@ -230,7 +230,7 @@ Every command, generated from `library/registry.json`; each name links to its pl
 | [`/regency:virtualpath`](skills/virtualpath/SKILL.md) | Query the code-to-norm lineage registry and the work ledger. | `code` `slice` `stale` `ongoing` `trace` `drafts` |
 | [`/regency:locate-with-fts5`](skills/locate-with-fts5/SKILL.md) | Find where a word, identifier or phrase lives before grepping. | — |
 | [`/regency:tailwind-audit`](skills/tailwind-audit/SKILL.md) | Audit, fix or build a Tailwind frontend against a design-system norm. | — |
-| [`/regency:station`](skills/station/SKILL.md) | Mise-en-place before a pass. | `check` `gate` `scaffold` `line` |
+| [`/regency:station`](skills/station/SKILL.md) | Mise-en-place before a pass. | `check` `gate` `scaffold` `scaffold-makefile` `ratify` `line` |
 | [`/regency:health`](skills/health/SKILL.md) | The Regent's checkup, one line per finding with its method. | `project` `harness` `doctor` `shortcuts` `version` `copies` `distributable` `engines` `hooks` `queues` `context` `pipeline` |
 | [`/regency:serious-doctor-appointment`](skills/serious-doctor-appointment/SKILL.md) | Assemble the caring topics of a project. | — |
 | [`/regency:judge`](skills/judge/SKILL.md) | The Judge: what the Regent's grants let run without asking here. | — |

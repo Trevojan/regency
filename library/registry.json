@@ -305,8 +305,8 @@
     {
       "id": "station",
       "skill": "station",
-      "summary": "Mise-en-place before a pass: check the station is prepped (toolchain, trust, gate tasks, ledger, lineage), run the gate through mise, or propose a mise.toml. mise is optional.",
-      "args": "[check [unit] | gate [task] | scaffold [write] | line]",
+      "summary": "Mise-en-place before a pass: check the station is prepped (toolchain, trust, a Makefile ratified by its contents, gate tasks or targets, ledger, lineage), run the gate through mise or Make, or propose a mise.toml or a Makefile. mise and Make are optional.",
+      "args": "[check [unit] | gate [task] [runner] | scaffold [write] | scaffold-makefile [write] | ratify [yes] | line]",
       "subs": [
         {
           "id": "check",
@@ -315,13 +315,23 @@
         },
         {
           "id": "gate",
-          "summary": "Run the mechanical gate through mise, one verdict per check; refuses an untrusted station.",
-          "args": "[task]"
+          "summary": "Run the mechanical gate through mise or a ratified Makefile, one verdict per check; refuses an untrusted station or an unratified or STALE Makefile.",
+          "args": "[task] [--runner mise|make]"
         },
         {
           "id": "scaffold",
           "summary": "Propose a mise.toml from the repository's stack; writes only when none exists.",
           "args": "[write]"
+        },
+        {
+          "id": "scaffold-makefile",
+          "summary": "Propose a Makefile from the repository's stack (a gate target over its checks); writes only when none exists, and the file stays unratified.",
+          "args": "[write]"
+        },
+        {
+          "id": "ratify",
+          "summary": "Review the Makefile read-only (includes, fingerprint, targets, every line that runs while make reads); with yes, the Regent's ratification of its fingerprint.",
+          "args": "[yes]"
         },
         {
           "id": "line",

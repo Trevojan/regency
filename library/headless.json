@@ -35,7 +35,7 @@
     {"id": "slice", "summary": "code governed by a norm slice", "script": "vp.py", "args": ["slice"], "hint": "<virtual path> [--show]"},
     {"id": "lineage", "summary": "every slice resolves and every target exists", "script": "vp.py", "args": ["check"]},
     {"id": "station", "summary": "is the station prepped for a pass", "script": "station.py", "args": ["check"], "hint": "[--unit <unit>]"},
-    {"id": "gate", "summary": "run the mechanical gate through mise", "script": "station.py", "args": ["gate"], "hint": "[--task <task>] [--log <new file>]"},
+    {"id": "gate", "summary": "run the mechanical gate through mise or a ratified Makefile", "script": "station.py", "args": ["gate"], "hint": "[--task <task>] [--runner mise|make] [--log <new file>]"},
     {"id": "journal", "summary": "the last checkpoints of agent work", "script": "hook-journal.py", "args": ["--tail"], "hint": "[n]", "default": ["20"]},
     {"id": "resume-line", "summary": "the one-line resume slice for this folder", "script": "hook-resume.py", "args": ["--print"]},
     {"id": "queue", "summary": "packets routed to the Regent", "script": "gov.py", "args": ["queue"]},
@@ -64,6 +64,7 @@
     {"id": "init", "command": "init", "reason": "names every path before creating it and waits for the Regent's yes; run it interactively"},
     {"id": "ux-init", "command": "ux-init", "reason": "fills the brief with the Regent through questions; run it interactively"},
     {"id": "judge", "command": "judge", "reason": "a grant is the Regent's own word, given through a message or a pop-up; a headless run, which nobody can answer, never records one"},
+    {"id": "ratify-makefile", "command": "station:ratify", "reason": "ratifying a Makefile is the Regent's yes to what make will run, asked as consent; a headless run, which nobody can answer, never gives it"},
     {"id": "latest", "command": "latest", "reason": "it changes what runs on this machine on the Regent's yes, and an account install ends in an upload only the Regent can do; run it interactively"}
   ]
 }
