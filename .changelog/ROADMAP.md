@@ -158,7 +158,8 @@ the Regent's merge of `testing` into `main` (done 2026-10-29).
   install (it did on 2026-11-06, for the role agents). Fixed on `cloud` (2026-12-09, in review): `--help` prints the
   usage; an unknown argument or a bare `--dest` exits 2 and writes nothing.
 - `package.py` builds from the working tree as it stands and checks only the generated files, so a dirty tree ships
-  under the version in force, one version naming two contents. `/regency:latest` never builds, so it does not close this.
+  under the version in force, one version naming two contents. `/regency:latest` never builds, so it does not close this. Fixed on `cloud`
+  (2026-12-10, in review): a shipped file that differs from the commit refuses the build; `--allow-dirty` names it `+dirty`.
 - `health.py copies` says each installed copy loads its skills and hooks, but a synced copy shadowed by a local install
   does not load (2026-11-06): it reads the disk, not `claude plugin list`.
 - `ratify grants` shows a count, not the rows: a `push` row that arrived outside the hooks opens `main` for every session

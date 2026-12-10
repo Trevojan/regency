@@ -282,7 +282,7 @@ Every version, the decisions behind it, the roadmap and where the work stands li
 python scripts/build.py            # regenerate aliases, command tables, README blocks and return templates
 python scripts/doctor.py           # every self-test, the wiring, portability; exit 1 on any FAIL
 python scripts/migrate.py record   # after a version bump that changed a template
-python scripts/package.py          # dist/regency-<version>.plugin: allowlisted, deterministic
+python scripts/package.py          # dist/regency-<version>.plugin: allowlisted, deterministic, refused from a dirty tree (--allow-dirty: +dirty)
 python scripts/install-automode.py # the auto-mode profile into ~/.claude/settings.json
 python scripts/headless.py         # the headless routes (library/automation.md)
 ```
