@@ -399,6 +399,77 @@ def text_targets(repo, fp):
     return seen
 
 
+def make_target(make, repo, fp, target):
+    """{prereqs, recipe} of a target read from GNU make's own database (`make -pRrq -f <file> :`), None when the
+    target is not declared, or a string with the error. Call it only on a ratified Makefile: make runs what it reads."""
+    code, out, err = make_call(make, ["-pRrq", "-f", fp["file"], ":"], repo, timeout=60)
+    if "# Files" not in out:
+        return f"make -p read no database: {first_line(err, out) or f'exit {code}'}"
+    lines = out.split("# Files", 1)[1].splitlines()
+    head = re.compile(rf"^{re.escape(target)}::?(?:\s+(.*))?$")
+    for i, line in enumerate(lines):
+        m = head.match(line)
+        if not m or (i and lines[i - 1].startswith("# Not a target")):
+            continue
+        normal, _, order_only = (m.group(1) or "").partition("|")
+        prereqs = list(dict.fromkeys(normal.split() + order_only.split()))
+        recipe = False
+        for nxt in lines[i + 1:]:
+            if not nxt.strip():
+                break
+            recipe = recipe or nxt.startswith("\t")
+        return {"prereqs": prereqs, "recipe": recipe}
+    return None
+
+
+def make_items(repo, task=GATE_TASK):
+    """[(level, item, message)] for the Make items, plus (make, version, state, fp, gate) for the callers.
+
+    Order is the rule: the Makefile is fingerprinted and checked against the Regent's record before any make call
+    that reads it; until `ratified` is OK the only call is `make --version` from an empty folder."""
+    out = []
+    names = ("make", "makefile", "ratified", "make-gate")
+    mk, make = makefile(repo), make_cmd()
+    if not mk:
+        return [("SKIP", n, "no Makefile (GNUmakefile, makefile, Makefile)") for n in names], (make, None, None, None, None)
+    if not make:
+        return [("SKIP", n, "make not on PATH: optional layer" if n == "make" else "make absent") for n in names], \
+            (None, None, None, None, None)
+    version = make_version(make)
+    if not version:
+        return [("SKIP", n, "not GNU make: only GNU make is read" if n == "make" else "make is not GNU make")
+                for n in names], (make, None, None, None, None)
+    out.append(("OK", "make", version))
+    state, rec, fp = ratification(repo)
+    if state == "dynamic":
+        out.append(("FAIL", "makefile", f"dynamic include, cannot be fingerprinted: {fp['dynamic'][0]}"))
+        out.append(("SKIP", "ratified", "a Makefile with a dynamic include cannot be ratified"))
+    else:
+        out.append(("OK", "makefile", f"{fp['file']} + {len(fp['includes'])} include(s) · {fp['sha256'][:12]}"))
+        if state == "ratified":
+            out.append(("OK", "ratified", f"{fp['sha256'][:12]} ratified by {rec.get('by', '?')} on {rec.get('on', '?')}"))
+        elif state == "STALE":
+            out.append(("FAIL", "ratified", f"STALE: {fp['file']} or an include changed since the Regent ratified "
+                                            f"{str(rec.get('sha256'))[:12]} on {rec.get('on', '?')}; no make call until "
+                                            "the Regent reviews (station.py ratify) and ratifies again"))
+        else:
+            out.append(("FAIL", "ratified", f"unratified on this machine: the Regent reviews (station.py ratify) and "
+                                            "ratifies (`ratify makefile`, or a yes to station.py ratify --yes)"))
+    gate = None
+    if state != "ratified":
+        out.append(("SKIP", "make-gate", "read only once the Makefile is ratified: make runs what it reads"))
+    else:
+        gate = make_target(make, repo, fp, task)
+        if isinstance(gate, str):
+            out.append(("WARN", "make-gate", gate))
+            gate = None
+        elif gate is None:
+            out.append(("WARN", "make-gate", f"no '{task}' target: the gate runs by hand and the pass declares it manual"))
+        else:
+            out.append(("OK", "make-gate", f"{task} -> {', '.join(gate['prereqs']) or 'its own recipe'}"))
+    return out, (make, version, state, fp, gate)
+
+
 def cmd_ratify(repo, yes):
     """The review (read-only), or with --yes the Regent's ratification recorded in station.json."""
     state, rec, fp = ratification(repo)
@@ -507,6 +578,7 @@ def check_station(repo, unit=None):
     else:
         for item in ("trust", "tools", "gate-task"):
             add("SKIP", item, "no mise config")
+    out.extend(make_items(repo)[0])
 
     # the discipline
     vdir = wire.virtual_dir(repo)
@@ -742,21 +814,42 @@ def cmd_scaffold(repo, write):
 
 # ---------- line: the station as one slice ----------------------------------------------------
 
-def station_line(repo):
+def mise_line(repo):
+    """(parts, has gate task) of the mise half of the line."""
     mise = mise_cmd()
     if not mise:
-        return "station: mise absent (optional layer)"
+        return ["mise absent (optional layer)"], False
     if not config_file(repo):
-        return wire.one_line("station", f"mise {mise_version(mise, repo) or '?'}", "no mise config")
+        return [f"mise {mise_version(mise, repo) or '?'}", "no mise config"], False
     state, _ = trust_state(mise, repo)
     rows, _ = tool_rows(mise, repo)
     rows = rows or []
     tasks, _ = task_table(mise, repo)
     gate = (tasks or {}).get(GATE_TASK)
-    return wire.one_line("station", f"mise {mise_version(mise, repo) or '?'}", state or "trust unknown",
-                         f"{len(rows)} tool(s), {sum(1 for _, _, ok in rows if not ok)} missing, "
-                         f"{sum(1 for _, v, _ in rows if floating(v))} floating",
-                         f"gate -> {len(gate.get('depends') or [])} check(s)" if gate else "no gate task")
+    return [f"mise {mise_version(mise, repo) or '?'}", state or "trust unknown",
+            f"{len(rows)} tool(s), {sum(1 for _, _, ok in rows if not ok)} missing, "
+            f"{sum(1 for _, v, _ in rows if floating(v))} floating",
+            f"gate -> {len(gate.get('depends') or [])} check(s)" if gate else "no gate task"], bool(gate)
+
+
+def make_line(repo):
+    """(parts, has gate target) of the Make half; empty without a Makefile. No make call reads an unratified one."""
+    items, (make, version, state, fp, gate) = make_items(repo)
+    if not fp and not version:
+        why = next(m for l, i, m in items if i == "make")
+        return ([] if why.startswith("no Makefile") else [f"Makefile, {why}"]), False
+    if state == "dynamic":
+        return [f"make {version.split()[-1]}", "Makefile cannot be ratified (dynamic include)"], False
+    return [f"make {version.split()[-1]}", state,
+            f"gate -> {len(gate['prereqs'])} check(s)" if gate else
+            ("no gate target" if state == "ratified" else "gate unread until ratified")], bool(gate)
+
+
+def station_line(repo):
+    mise_parts, mise_gate = mise_line(repo)
+    make_parts, make_gate = make_line(repo)
+    runner = "runner mise" if mise_gate else "runner make" if make_gate else "runner manual"
+    return wire.one_line("station", runner, *mise_parts, *make_parts)
 
 
 # ---------- self-test ------------------------------------------------------------------------
@@ -980,6 +1073,62 @@ def make_cases(tmp):
     (nested / "b.mk").write_text("B = 2\n", encoding="utf-8")
     cases.append((fingerprint(nested)["includes"] == ["a.mk", "b.mk"] and fingerprint(nested)["sha256"] != first,
                   "an include inside an include is fingerprinted too"))
+
+    def lv(root):
+        return {i: l for l, i, _ in check_station(root)}
+
+    make_items_named = ("make", "makefile", "ratified", "make-gate")
+    # AC 1: make absent
+    a = repo("absent", "X := $(shell touch $T/ran)\ngate: ;\n")
+    keep_path = os.environ.get("PATH", "")
+    (tmp / "nobin").mkdir()
+    os.environ["PATH"] = str(tmp / "nobin")
+    gone = check_station(a)
+    os.environ["PATH"] = keep_path
+    (a / "Makefile").rename(a / "Makefile.off")
+    without = check_station(a)
+    (a / "Makefile.off").rename(a / "Makefile")
+    cases.append((all(lv_ == "SKIP" for l_, i_, _ in gone for lv_ in [l_] if i_ in make_items_named)
+                  and next(m for l_, i_, m in gone if i_ == "make").startswith("make not on PATH")
+                  and verdict(gone) == verdict(without) and not (a / "ran").exists(),
+                  "AC1 make absent from PATH: SKIP station.make, every make item SKIP, the verdict unchanged"))
+    other = tmp / "bmake"
+    other.write_text("#!/bin/sh\necho 'bmake 20240711'\n", encoding="utf-8")
+    other.chmod(0o755)
+    os.environ["REGENCY_MAKE"] = str(other)
+    cases.append((lv(a).get("make") == "SKIP" and lv(a).get("ratified") == "SKIP", "another make on PATH: SKIP, only GNU make is read"))
+    os.environ.pop("REGENCY_MAKE")
+    gnu = make_version(make_cmd())
+    if not gnu:
+        cases.append((True, "GNU make not on this machine: AC 2, 6, 7, 8 and 12 need it and are not run here"))
+        return cases
+
+    # AC 2: no make call before ratification (check and line here; gate in its own cases)
+    code, text = captured(cmd_check, a, None, False)
+    line = station_line(a)
+    cases.append((code == 1 and "FAIL    station.ratified" in text and "unratified" in line and not (a / "ran").exists(),
+                  "AC2 unratified: check prints FAIL station.ratified, line says unratified, $(shell never ran"))
+    captured(cmd_ratify, a, True)
+    (a / "Makefile").write_text("X := $(shell touch $T/ran)\ngate: b\nb: ;\n".replace("$T", str(a)), encoding="utf-8")
+    stale = check_station(a)
+    cases.append((lv(a).get("ratified") == "FAIL" and "STALE" in next(m for l_, i_, m in stale if i_ == "ratified")
+                  and "STALE" in station_line(a) and not (a / "ran").exists(),
+                  "AC2 STALE: FAIL station.ratified ... STALE, and still no make call"))
+    captured(cmd_ratify, a, True)
+    ok = check_station(a)
+    cases.append((lv(a).get("ratified") == "OK" and "gate -> b" in next(m for l_, i_, m in ok if i_ == "make-gate")
+                  and "runner make" in station_line(a) and "gate -> 1 check(s)" in station_line(a),
+                  "AC4 ratified: OK station.ratified; make-gate read from make's database; the line names the runner"))
+
+    # AC 6: the caller's MAKEFILES and MAKEFLAGS never reach make
+    e = repo("clean", ".PHONY: gate\ngate: ;\n", evil__mk="X := $(shell touch $T/evil-read)\n".replace("$T", str(tmp / "clean")))
+    captured(cmd_ratify, e, True)
+    os.environ.update({"MAKEFILES": str(e / "evil.mk"), "MAKEFLAGS": "-e", "GNUMAKEFLAGS": "--eval=$(shell touch evil-flag)"})
+    seen = lv(e).get("make-gate")
+    for name in MAKE_ENV_DROP:
+        os.environ.pop(name, None)
+    cases.append((seen == "OK" and not (e / "evil-read").exists() and not (e / "evil-flag").exists(),
+                  "AC6 check: MAKEFILES, MAKEFLAGS and GNUMAKEFLAGS removed before make reads the Makefile"))
     return cases
 
 
