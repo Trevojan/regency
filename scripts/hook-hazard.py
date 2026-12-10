@@ -1109,7 +1109,7 @@ def own_git_cases(tmp, ev, verdict, reason):
                   "a range that holds the dot asks at the root: rm -rf [#-0]git"))  # QA-grant-latest-08 K13
     for cmd in ("rm -rf *", "shopt -s dotglob; rm -rf *", "shopt -s dotglob && rm -rf *", "GLOBIGNORE=x; rm -rf *",
                 "shopt -s globstar dotglob; rm -rf **", "rm -rf [.]git", "rm -rf ????", "rm -rf */objects", "find * -delete",
-                "cd src && rm -rf ../*"):
+                "cd src && rm -rf ../*", "rm -rf *g*", "rm -rf *t"):  # QA-grant-latest-09 K14 (a middle run), K15 (a last run)
         cases.append((verdict(respond(ev("PreToolUse", cmd, sid="s10", cwd=own))) == "ask",
                       f"a glob on the root that could match the .git under dotglob, GLOBIGNORE or globstar asks: {cmd}"))
     for cmd in ("rm -rf build*", "rm -rf *.log", "rm -rf [!.]*", "rm -rf [^.]*", "rm -rf src/*", "cd src && rm -rf *"):
