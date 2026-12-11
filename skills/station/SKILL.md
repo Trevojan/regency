@@ -136,8 +136,9 @@ code make loads while it reads) cannot be fingerprinted: the Makefile cannot be 
 **`gate`.** `--runner mise|make`; without it, mise when its gate task exists, else Make. Through Make: refuse (exit 3)
 an unratified or STALE Makefile; then each prerequisite of `gate` runs as `make -f <file> <prerequisite>`, one verdict
 each, and the gate's own recipe last when it has one (its prerequisites held with `-o`). The fingerprint is read
-again before every call: a Makefile a recipe changed stops the gate (exit 3). Log header: `GNU make <version> ·
-Makefile <sha256[:12]>`.
+again before every call: a Makefile a recipe changed stops the gate (exit 3). Through Make only the `gate` target's
+chain runs: `--task` naming another target is refused (exit 3), since the hook reads an agent's `make <target>` recipe
+by recipe and the gate runs its recipes unread. Log header: `GNU make <version> · Makefile <sha256[:12]>`.
 
 **`scaffold-makefile [--write]`.** Proposes a Makefile from the stack `scaffold` reads: one target per test command,
 `gate` depending on them, `.PHONY` for each. `--write` only when the Regent asked and no Makefile exists; it never
@@ -190,6 +191,6 @@ A relative include is read from the repository root; make's search of its includ
 | Command | 0 | 1 | 2 | 3 |
 |---|---|---|---|---|
 | `check` | green or amber | red | — | — |
-| `gate` | green | red | cannot run (no runner, no config or Makefile, no gate task or target, log exists) | refused: untrusted, or a Makefile unratified, STALE or dynamic |
+| `gate` | green | red | cannot run (no runner, no config or Makefile, no gate task or target, log exists) | refused: untrusted, a Makefile unratified, STALE or dynamic, or a Make `--task` other than `gate` |
 | `scaffold`, `scaffold-makefile` | printed or written | a config or Makefile already exists (`--write`) | — | — |
 | `ratify` | reviewed or ratified | cannot be ratified (a dynamic include) | no Makefile | — |
