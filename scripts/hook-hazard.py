@@ -42,6 +42,7 @@ import fnmatch
 import importlib.util
 import os
 import re
+import shutil
 import sys
 import tempfile
 import time
@@ -610,8 +611,6 @@ MAKE_LONG = {"--directory": "C", "--file": "f", "--makefile": "f", "--include-di
 MAKE_PAST = {"e": "-e lets the environment override what the Regent ratified",
              "E": "--eval adds Makefile text nobody ratified",
              "I": "-I can change which file an include reads"}
-MAKE_DIR = re.compile(r"^\S*make(?:\[\d+\])?: (Entering|Leaving) directory [`'](.*)'$")
-MAKE_SAYS = re.compile(r"^\S*make(?:\[\d+\])?: ")  # make's own messages: nothing a shell runs
 ONESHELL = re.compile(r"(?m)^\s*\.ONESHELL\s*:")
 CD_WORD = re.compile(r"(?:^|[;&|(\s])(?:cd|pushd|popd|chdir)(?=$|[\s;&|)])")
 
@@ -808,45 +807,52 @@ def line_changes(line, fingerprinted):
     return None
 
 
-def recipe_acts(make, makefile, where, targets, shown, root, deadline, depth):
-    """Every act a ratified Makefile's recipes would run for these targets, read as if typed: `make -n -B -k -w -f
-    <makefile> <targets>` in the cleaned environment station.py uses (MAKEFLAGS, MFLAGS, GNUMAKEFLAGS, MAKEFILES removed,
-    no -e), within the line's deadline. -B prints every recipe of the chain, up to date or not; -k goes on past an error;
-    -w names each folder a sub-make enters, so each line is read where it runs. A make line followed by the sub-make it
-    started is not read again: under -n, make runs a line that holds $(MAKE), and its output follows.
+def submake():
+    """What MAKE stands for while the hook reads: `true`, spelled as no recipe writes it (<dir>/./true), so make -n runs
+    a no-op where it would start a sub-make, and the printed line still says where a make was. None without `true`."""
+    found = shutil.which("true")
+    return os.path.join(os.path.dirname(found), ".", os.path.basename(found)) if found else None
 
-    make -n is no dry run of the Makefile itself: it runs `+` lines and lines holding $(MAKE), and $(shell ...) while it
-    parses. That is why the hook calls it only on a Makefile the Regent ratified, whose review named every such line."""
+
+def recipe_acts(make, makefile, where, targets, shown, root, deadline, depth):
+    """Every act a ratified Makefile's recipes would run for these targets, read as if typed: `make -n -B -k -f
+    <makefile> MAKE=<a no-op> <targets>` in the cleaned environment station.py uses (MAKEFLAGS, MFLAGS, GNUMAKEFLAGS,
+    MAKEFILES removed, no -e), within the line's deadline. -B prints every recipe of the chain, up to date or not; -k
+    goes on past an error. Every printed line is read in the folder make runs in, make's own messages too: they name
+    nothing a shell runs, and nothing a recipe prints moves where lines are read (QA-station-make-01 D8, D9).
+
+    make -n is no dry run of the Makefile itself: it runs `+` lines and $(shell ...) while it parses, and lines holding
+    $(MAKE). MAKE stands for a no-op here, so no sub-make starts while the hook reads (D6): a $(MAKE) line is read as the
+    make it types, through make_acts, where it would run; a sub-make on a Makefile nobody ratified asks as consent. That
+    is why the hook calls make -n only on a Makefile the Regent ratified, whose review named every such line."""
     left = (deadline - time.monotonic()) if deadline is not None else judge.WALK_SECONDS
     if left <= 0:
         raise OutOfTime
-    code, out, err = station.make_call(make, ["-n", "-B", "-k", "-w", "-f", str(makefile), *targets], where,
+    stand_in = submake()
+    if not stand_in:
+        return [("consent", f"{shown}: no `true` on PATH to stand for a sub-make while the hook reads, so make -n would "
+                            "start one on a Makefile nobody ratified", None)]
+    code, out, err = station.make_call(make, ["-n", "-B", "-k", "-f", str(makefile), f"MAKE={stand_in}", *targets], where,
                                        timeout=left, extra={"LC_ALL": "C"})
     if code == 124 and err.startswith("timed out"):
         raise OutOfTime
     goal = f"{makefile} {' '.join(targets)}"
     oneshell = any(ONESHELL.search(station.read(makefile.parent, name) or "")
                    for name in [makefile.name, *(station.fingerprint(makefile.parent) or {}).get("includes", [])])
-    lines, folders, found = re.sub(r"\\\r?\n", " ", out).splitlines(), [where], []
-    for i, line in enumerate(lines):
+    found = []
+    for line in re.sub(r"\\\r?\n", " ", out).splitlines():
         in_time(deadline)
-        moved_to = MAKE_DIR.match(line)
-        if moved_to:
-            folders = folders + [Path(moved_to.group(2))] if moved_to.group(1) == "Entering" else folders[:-1] or [where]
-            continue
-        if not line.strip() or MAKE_SAYS.match(line):
+        if not line.strip():
             continue
         if oneshell and CD_WORD.search(line):
             return [("consent", f"{shown}: .ONESHELL carries a 'cd' from one recipe line to the next, which this reader "
                                 "does not follow", None)]
         if touches_store(line):
             found.append(("store", f"{shown}: {line.strip()[:80]}", None))
-        started = MAKE_DIR.match(lines[i + 1]) if i + 1 < len(lines) else None
-        ran = bool(started) and started.group(1) == "Entering"
-        there = "" if folders[-1] == where else f" (in {os.path.relpath(folders[-1], where)})"
-        for kind, label, paths in acts(line, folders[-1], depth + 1, root, deadline, makes=not ran):
-            found.append((kind, Recipe(f"{shown}: {line.strip()[:120]}{there}", goal, shown) if kind in judge.KINDS
-                          else label if kind.startswith("cloud") else f"{shown}: {label}", paths))
+        typed = line.replace(stand_in, "make")
+        for kind, label, paths in acts(typed, where, depth + 1, root, deadline):
+            found.append((kind, Recipe(f"{shown}: {label if isinstance(label, Recipe) else typed.strip()[:120]}", goal, shown)
+                          if kind in judge.KINDS else label if kind.startswith("cloud") else f"{shown}: {label}", paths))
     return found
 
 
@@ -1274,8 +1280,12 @@ def make_cases(tmp, ev, verdict, reason):
         "cloud: ; kubectl delete ns web\n"
         "store: ; echo x > JD.md\n"
         "inside: ; cd lib && rm -rf data\n"
-        ".PHONY: clean hello sub nested cloud store inside\n", encoding="utf-8")
-    (mk / "lib" / "Makefile").write_text("wipe: ; rm -rf data\n", encoding="utf-8")
+        "again: ; $(MAKE) clean\n"
+        "up: ; cd lib && $(MAKE) -C .. clean\n"
+        "says:\n\txmake: ; rm -rf build\n"
+        "fake:\n\t+@echo \"make[1]: Entering directory '$(CURDIR)/lib'\"\n\trm -rf build\n"
+        ".PHONY: clean hello sub nested cloud store inside again up says fake\n", encoding="utf-8")
+    (mk / "lib" / "Makefile").write_text("Y := $(shell touch libran)\nwipe: ; rm -rf data\n", encoding="utf-8")
     (mk / "other.mk").write_text("hello: ; @echo other\n", encoding="utf-8")
 
     def pre(cmd, sid="mk1", cwd=mk):
@@ -1309,7 +1319,17 @@ def make_cases(tmp, ev, verdict, reason):
     cases.append((pre("make clean")[0] == "allow" and pre("make -j 4 clean")[0] == "allow" and pre("make clean", sid="mk2")[0] == "ask",
                   "AC14 a 'delete build/**' grant lets 'make clean' run, in its session only"))
     got, why = pre("make sub")
-    cases.append((got == "ask" and "'make sub: rm -rf data (in lib)'" in why, f"a $(MAKE) recursion is read where the sub-make runs ({why[:100]})"))
+    cases.append((got == "ask" and why.startswith("consent") and "not the Makefile the Regent ratified" in why
+                  and not (mk / "lib" / "libran").exists(),
+                  f"D6 a $(MAKE) -C lib into a Makefile nobody ratified asks as consent; the hook's make -n never read it ({why[:90]})"))
+    cases.append((pre("make again")[0] == "allow" and pre("make again", sid="mk2")[0] == "ask",
+                  "a $(MAKE) in the root is read as the make it types: its 'rm -rf build' is covered by the delete build/** grant"))
+    cases.append((pre("make up")[0] == "allow",
+                  "K1 a sub-make's lines resolve in the sub-make's folder: 'cd lib && $(MAKE) -C .. clean' deletes the root's build"))
+    got, why = pre("make says", sid="mk2")
+    cases.append((got == "ask" and "rm -rf build" in why, f"D8 a recipe line that looks like a make message is read ({why[:80]})"))
+    cases.append((pre("make fake")[0] == "allow",
+                  "D9 a + line printing 'Entering directory' does not move where later lines are read (build/** covers the root's build)"))
     got, why = pre("make inside")
     cases.append((got == "ask" and "grant: delete lib/data for session" in pre("make inside")[1], f"a 'cd' in a recipe line moves it ({why[-80:]})"))
     got, why = pre("make nested")
