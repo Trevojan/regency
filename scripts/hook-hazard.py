@@ -549,21 +549,23 @@ def act_paths(kind, label, w, here, root=None, deadline=None):
     return (named or ([judge.ALL] if below else [])) + below
 
 
-def acts(command, cwd, depth=0, root=None, deadline=None, physical=False, makes=True):
+def acts(command, cwd, depth=0, root=None, deadline=None, physical=False, makes=True, line=None):
     """Every finding with the paths it names: [(kind, label, paths)], nested shells included. A 'cd' moves where the later
     segments of the chain resolve their paths, as bash moves (moved): logically, until the line turns physical mode on
     (shell_mode), and a line this reader cannot place leaves a None for no grant to cover. makes: read a make as
-    make_acts does (False: a line make itself ran under -n, whose own output follows; or findings(), which runs nothing)."""
+    make_acts does (False: a line make itself ran under -n, whose own output follows; or findings(), which runs nothing).
+    line: the whole line a nested shell's text came from, which a make reads for what could change its Makefile first."""
     out, here = [], Path(cwd) if cwd else None
     root = root or here
     text = re.sub(r"\\\r?\n", " ", guard_push.data_only(command))
+    line = text if line is None else line
     for seg in guard_push.segments(text):
         w = words(seg)
         if depth < 3 and any(name(t) in SHELLS for t in seg[:1] + w[:1]):
             started = bool(w) and name(w[0]) in ("bash", "sh") and shell_mode(w[1:], False, started=True)
             for t in seg[1:]:
                 if " " in t:
-                    out += acts(t, here, depth + 1, root, deadline, started, makes)
+                    out += acts(t, here, depth + 1, root, deadline, started, makes, line)
         if w and name(w[0]) == "set":
             physical = shell_mode(w[1:], physical)
             continue
@@ -580,7 +582,7 @@ def acts(command, cwd, depth=0, root=None, deadline=None, physical=False, makes=
         if run and name(run[0]) in MAKES:
             if run is not w:  # sudo make: installing as root still asks, never granted, whatever the recipes hold
                 out.append(("install", f"{name(w[0])} {name(run[0])}", None))
-            out += make_acts(run, before, here, root, deadline, depth, blind) if makes else []
+            out += make_acts(run, before, here, root, deadline, depth, blind, line) if makes else []
             continue
         f = classify_words(w)
         if f:
@@ -668,7 +670,7 @@ def make_args(args):
     return out
 
 
-def make_acts(w, before, here, root, deadline, depth, blind):
+def make_acts(w, before, here, root, deadline, depth, blind, line=""):
     """A make, read as the Regent ratified it (skills/station/SKILL.md, "Make"). Q2: on a Makefile unratified or STALE, or
     one make would read past what was ratified, it asks as consent, which no grant covers; with no Makefile to read it
     passes. Q1: on a ratified one, each recipe line `make -n` prints is read as if typed in its folder (recipe_acts)."""
@@ -710,6 +712,9 @@ def make_acts(w, before, here, root, deadline, depth, blind):
     if opts["assigns"] or any(ASSIGNMENT.match(t) for t in before):
         return consent("a variable set for make changes what the ratified Makefile runs, and the hook does not run it to "
                        "see: set it in the Makefile and ratify that, or ask the Regent")
+    changed = line_changes(line, [fp["file"], *fp["includes"]])
+    if changed:
+        return consent(changed)
     if any(os.environ.get(v) for v in station.MAKE_ENV_DROP):
         return consent(f"{', '.join(v for v in station.MAKE_ENV_DROP if os.environ.get(v))} set in the environment: make "
                        "would read more than the Regent ratified")
@@ -725,6 +730,78 @@ def make_acts(w, before, here, root, deadline, depth, blind):
     except OutOfTime:
         return consent(f"its recipes were not read: reading them (make -n) ran out of the line's "
                        f"{max(judge.WALK_SECONDS, 0):g} s")
+
+
+LINE_READERS = {"cat", "type", "less", "more", "head", "tail", "grep", "egrep", "fgrep", "rg", "wc", "ls", "dir", "stat",
+                "file", "diff", "cmp", "sha256sum", "sha1sum", "md5sum", "cksum", "b2sum", "shasum", "echo", "printf", "test",
+                "[", "true", "false", ":", "realpath", "readlink", "basename", "dirname", "sort", "uniq", "cut", "tr", "od",
+                "xxd", "hexdump", "strings", "nl", "tac", "column", "jq", "yq", "pwd", "which", "get-content", "gc",
+                "select-string", "sls", "test-path", "sed", "perl", "awk", "gawk", "find"}  # sed, perl, awk: unless -i
+GIT_REWRITES = {"checkout", "switch", "restore", "reset", "stash", "pull", "merge", "rebase", "am", "apply", "cherry-pick",
+                "revert"}  # they rewrite files in the work tree without naming them
+FIND_ACTS = {"-exec", "-execdir", "-ok", "-okdir", "-delete"}
+REDIRECT = re.compile(r"(?:^|[^<>])>[>|]?(.*)$")
+
+
+def line_segments(line, depth=0):
+    """Every segment of a line, the text a shell in it runs included: (its tokens, the words it runs)."""
+    for seg in guard_push.segments(line):
+        w = words(seg)
+        w = words(w[1:]) if w and name(w[0]) in ("sudo", "doas") else w
+        yield seg, w
+        if depth < 3 and any(name(t) in SHELLS for t in seg[:1] + w[:1]):
+            for t in w[1:]:
+                if " " in t:
+                    yield from line_segments(t, depth + 1)
+
+
+def line_changes(line, fingerprinted):
+    """Why a line could change a fingerprinted file, or export what make reads, around its make; None when it cannot
+    (QA-station-make-01 D2, D3). The hook fingerprints the Makefile before the line runs, so whatever the line writes
+    first is text nobody read. A redirect into one of the files, a command other than a reader that names one or a glob
+    that matches one, a command that rewrites files without naming them, an export: each asks. Read on the safe side:
+    by name only, wherever it lands, and anywhere on the line (a loop runs a later command before the next make)."""
+    names = {os.path.basename(f) for f in fingerprinted}
+
+    def hits(word):
+        base = os.path.basename(word.split("=", 1)[-1].rstrip("/\\"))
+        return next((n for n in names if base and fnmatch.fnmatchcase(n, base)), None)
+
+    for seg, w in line_segments(line):
+        for i, tok in enumerate(seg):
+            m = REDIRECT.search(tok)
+            target = (m.group(1) or (seg[i + 1] if i + 1 < len(seg) else "")) if m else ""
+            if target and not target.startswith("&") and hits(target):
+                return f"the line writes {hits(target)} before or while make reads it, and the hook fingerprinted it before " \
+                       "the line ran: what make would read is not what was ratified"
+        if not w:
+            continue
+        cmd, args = name(w[0]).lower(), w[1:]
+        if cmd in MAKES or cmd in CD_COMMANDS:
+            continue
+        if (cmd == "export" and any(not a.startswith("-") for a in args)) or cmd == "setenv" \
+                or (cmd in ("declare", "typeset", "local") and any(re.fullmatch(r"-\w*x\w*", a) for a in args)) \
+                or (cmd == "set" and (any(re.fullmatch(r"-\w*a\w*", a) for a in args) or "allexport" in args)):
+            return f"'{' '.join(w)[:60]}' exports a variable make reads, as a variable set before it would: the hook " \
+                   "does not run the line to see"
+        verb = next((a for a in args if not a.startswith("-")), "")
+        rewrites = (cmd == "git" and verb in GIT_REWRITES) or cmd in ("patch", "unzip", "rsync") \
+            or (cmd == "tar" and (any(a.startswith(("--extract", "--get")) or re.fullmatch(r"-[A-Za-z]*x[A-Za-z]*", a) for a in args)
+                                  or bool(re.fullmatch(r"[A-Za-z]*x[A-Za-z]*", args[0] if args else "")))) \
+            or (cmd == "cp" and any(re.fullmatch(r"-\w*[rRa]\w*", a) or a in ("--recursive", "--archive") for a in args)) \
+            or (cmd == "find" and any(a in FIND_ACTS for a in args))
+        if rewrites:
+            return f"'{' '.join(w)[:60]}' rewrites files without naming them, so a fingerprinted file may change before " \
+                   "make reads it"
+        if cmd == "git" and verb in GIT_READS:
+            continue
+        if cmd in LINE_READERS and not (cmd in ("sed", "perl", "awk", "gawk") and any(a.startswith("-i") for a in args)):
+            continue
+        named = next((hits(a) for a in args if hits(a)), None)
+        if named:
+            return f"'{' '.join(w)[:60]}' names {named}, a fingerprinted file, before or while make reads it: what make " \
+                   "would read is not what was ratified"
+    return None
 
 
 def recipe_acts(make, makefile, where, targets, shown, root, deadline, depth):
@@ -1244,6 +1321,26 @@ def make_cases(tmp, ev, verdict, reason):
                 "make -f - hello"):
         got, why = pre(cmd)
         cases.append((got == "ask" and why.startswith("consent"), f"a make that would read past what was ratified asks as consent: {cmd}"))
+    # QA-station-make-01 D2: a line that could change a fingerprinted file before its make runs; D3: a line that exports
+    for cmd in ("sed -i 's/@echo hi/rm -rf keep/' Makefile && make hello", "printf 'hello: ; rm -rf keep\\n' > Makefile && make hello",
+                "cp other.mk Makefile; make hello", "echo x>>Makefile; make hello", "ln -sf other.mk Makefile && make hello",
+                "mv other.mk Makefile && make hello", "cat other.mk | tee Makefile && make hello", "sed -i s/a/b/ * && make hello",
+                "install -m 644 other.mk Makefile && make hello", "make hello > Makefile", "git pull && make hello",
+                "git merge other && make hello", "git stash pop; make hello", "tar xf t.tar && make hello", "patch -p1 < fix.diff && make hello",
+                "bash -c 'sed -i s/a/b/ Makefile' && make hello", "for i in 1 2; do make hello; cp other.mk Makefile; done"):
+        got, why = pre(cmd, sid="mk4")
+        cases.append((got == "ask" and why.startswith("consent") and "fingerprinted" in why,
+                      f"D2 a line that could change a fingerprinted file around its make asks as consent: {cmd}"))
+    for cmd in ("export DIR=keep; make clean", "declare -x DIR=keep; make hello", "typeset -x A=1 && make hello",
+                "set -a; DIR=keep; make clean", "set -o allexport; make hello", "export MAKEFILES=other.mk; make hello",
+                "export MAKEFLAGS=-e && make hello"):
+        got, why = pre(cmd, sid="mk1")
+        cases.append((got == "ask" and why.startswith("consent") and "export" in why,
+                      f"D3 a variable exported on the line asks as a variable set before make does: {cmd}"))
+    for cmd in ("cat Makefile && make hello", "grep hello Makefile; make hello", "sed -n 1p Makefile && make hello",
+                "echo done > log.txt && make hello", "git status && make hello", "mkdir -p out && make hello",
+                "make hello 2>&1 | tee build.log", "DIR=keep; make hello", "ls *.mk && make hello"):
+        cases.append((pre(cmd, sid="mk4")[0] == "allow", f"D2/D3 a line that only reads or names other files passes: {cmd}"))
     os.environ["MAKEFILES"] = str(mk / "other.mk")
     got, why = pre("make hello")
     os.environ.pop("MAKEFILES")
@@ -1282,6 +1379,10 @@ def make_cases(tmp, ev, verdict, reason):
     got, why = pre("make all", cwd=tab)
     cases.append((got == "ask" and why.startswith("consent") and "STALE" in why and not (tab / "PWNED").exists(),
                   "D1 a tab-led include changed after the ratification: STALE, consent, and the hook ran nothing"))
+    station.ratify(tab, yes=True)
+    got, why = pre("sed -i s/A=2/A=3/ local.mk && make all", cwd=tab)
+    cases.append((got == "ask" and why.startswith("consent") and "local.mk" in why,
+                  "D2 a line that rewrites an include before its make asks as consent, naming the include"))
     return cases
 
 
