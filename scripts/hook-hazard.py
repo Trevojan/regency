@@ -610,10 +610,11 @@ def findings(command, depth=0):
 MAKES = {"make", "gmake"}
 MAKE_VALUE = set("CfIoWE")  # GNU make's short options whose value is the rest of the word or the next word
 MAKE_NUMBER = set("jl")     # and those whose number is optional: glued, or the next word when it is one
+MAKE_GLUED = set("O")       # and -O, whose type is only ever glued (-Otarget): never the next word (D11)
 MAKE_LONG = {"--directory": "C", "--file": "f", "--makefile": "f", "--include-dir": "I", "--old-file": "o",
              "--assume-old": "o", "--what-if": "W", "--new-file": "W", "--assume-new": "W", "--eval": "E",
              "--environment-overrides": "e", "--jobs": "j", "--load-average": "l", "--max-load": "l",
-             "--version": "v", "--help": "h"}  # read as getopt_long reads them: a unique prefix names the option
+             "--output-sync": "O", "--version": "v", "--help": "h"}  # read as getopt_long reads them: a unique prefix names the option
 MAKE_PAST = {"e": "-e lets the environment override what the Regent ratified",
              "E": "--eval adds Makefile text nobody ratified",
              "I": "-I can change which file an include reads"}
@@ -655,8 +656,8 @@ def make_args(args):
             rest = word[1:]
             while rest:
                 letter, rest = rest[0], rest[1:]
-                letters.append((letter, rest if letter in MAKE_VALUE | MAKE_NUMBER else ""))
-                if letter in MAKE_VALUE | MAKE_NUMBER:
+                letters.append((letter, rest if letter in MAKE_VALUE | MAKE_NUMBER | MAKE_GLUED else ""))
+                if letter in MAKE_VALUE | MAKE_NUMBER | MAKE_GLUED:
                     glued = bool(rest)
                     break
             else:
@@ -1328,6 +1329,8 @@ def make_cases(tmp, ev, verdict, reason):
     judge.record(ev("x", "", sid="mk1"), mk, "delete build/** -- generated output", "Regent: message")
     cases.append((pre("make clean")[0] == "allow" and pre("make -j 4 clean")[0] == "allow" and pre("make clean", sid="mk2")[0] == "ask",
                   "AC14 a 'delete build/**' grant lets 'make clean' run, in its session only"))
+    for cmd in ("make -Otarget hello", "make -O hello", "make --output-sync=line hello", "make -sOrecurse hello"):
+        cases.append((pre(cmd)[0] == "allow", f"D11 -O takes its type glued, never the next word or letter by letter: {cmd}"))
     got, why = pre("make sub")
     cases.append((got == "ask" and why.startswith("consent") and "not the Makefile the Regent ratified" in why
                   and not (mk / "lib" / "libran").exists(),
