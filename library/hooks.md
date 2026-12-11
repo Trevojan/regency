@@ -125,8 +125,9 @@ read as the act itself. `hook-journal.py` reads git verbs the same way.
 
 **Reading `make`.** A Makefile is code, so `make` is read only as the Regent ratified it (`station.json`, read through
 `station.ratification`): on a Makefile unratified or STALE it asks as consent, and on a ratified one the hook runs
-`make -n -B -k -w` in station.py's cleaned environment, inside the line's deadline, and reads each printed line where it
-runs; a target that asks a second time in a session carries the Judge's proposal (session state `make`). Which words
+`make -n -B -k` with `MAKE` standing for a no-op, in station.py's cleaned environment, inside the line's deadline, and
+reads every printed line in the folder make runs in, a `$(MAKE)` line as the `make` it types; a target that asks a
+second time in a session carries the Judge's proposal (session state `make`). Which words
 make it ask, and the limits, are in `skills/station/SKILL.md`, "Make".
 
 Commands are tokenised by `guard-push.py`'s quote-aware splitter: text inside a commit message or an

@@ -13,7 +13,9 @@ PreToolUse   classify every command segment:
                grant store   a shell command that writes a JD.md, judge.json,     deny: only the Regent's words
                              session grants or station.json                       change them (library/judge.md)
                make          on a Makefile unratified, STALE, or one make would    ask as consent (never granted)
-                             read past it (-e, -E, -I, a variable set for it)
+                             read past it (-e, -E, -I, a variable set or exported
+                             for it, a line that could change it first, a folder
+                             other than the repository's root)
                              on a ratified Makefile: `make -n` read as typed       each recipe act as if typed: a
                                                                                    grant covers it; a target's second
                                                                                    ask carries the Judge's proposal
