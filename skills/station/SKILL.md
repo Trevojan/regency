@@ -150,8 +150,10 @@ overwrites. The written file is unratified: the Regent reviews it and ratifies i
 
 - No Makefile to read (none in its folder and no `-f`; `--version`, `--help`): it passes, as before.
 - A Makefile unratified or STALE, or a file that is not the one ratified: it asks as `consent`, which no grant covers,
-  naming `station.py ratify`; `make -n` too, since make runs `$(shell …)` while it parses. So does a make that would read
-  past what was ratified: `-e`, `--eval`, `-I`, a variable set on its command line or before it (`V=1`, `FOO=1 make`),
+  naming `station.py ratify`; `make -n` too, since make runs `$(shell …)` while it parses. So does a make that runs
+  anywhere but the repository's root (`-C`, a `cd`, `-f ../Makefile` from a subfolder): a relative include resolves
+  where make runs, and the fingerprint read every include from the root. So does a make that would read past what was
+  ratified: `-e`, `--eval`, `-I`, a variable set on its command line or before it (`V=1`, `FOO=1 make`),
   `MAKEFLAGS`, `MFLAGS`, `GNUMAKEFLAGS` or `MAKEFILES` in the hook's environment, a folder or word no script can know,
   or a make that is not the GNU make on `PATH`. Under `sudo` it also asks as `install`.
 - The hook fingerprints the Makefile before the line runs, so a make whose line could first change a fingerprinted file
