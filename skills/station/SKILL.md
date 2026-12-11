@@ -154,6 +154,13 @@ overwrites. The written file is unratified: the Regent reviews it and ratifies i
   past what was ratified: `-e`, `--eval`, `-I`, a variable set on its command line or before it (`V=1`, `FOO=1 make`),
   `MAKEFLAGS`, `MFLAGS`, `GNUMAKEFLAGS` or `MAKEFILES` in the hook's environment, a folder or word no script can know,
   or a make that is not the GNU make on `PATH`. Under `sudo` it also asks as `install`.
+- The hook fingerprints the Makefile before the line runs, so a make whose line could first change a fingerprinted file
+  (the Makefile or an include) asks as `consent` too: a redirect into one; any command but a reader (`cat`, `grep`,
+  `ls`, `echo`, `sed` without `-i` and the like) that names one, or a glob that matches one (`sed -i`, `cp`, `mv`, `ln`,
+  `tee`, `install` onto it); or a command that rewrites files without naming them (git's `checkout`, `switch`,
+  `restore`, `reset`, `stash`, `pull`, `merge`, `rebase`, `am`, `apply`, `cherry-pick` and `revert`; `patch`, `tar`
+  extracting, `unzip`, `rsync`, `cp -r`, `find -exec` or `-delete`). So does a make on a line that exports a variable
+  (`export`, `declare -x`, `typeset -x`, `set -a`, `set -o allexport`), as a variable set before it does.
 - A ratified Makefile: the hook runs `make -n -B -k -w -f <file> <targets>` in the cleaned environment above (plus
   `LC_ALL=C`) inside the line's 3 seconds, and reads each printed line as if typed in the folder it runs in (a sub-make's
   folder too). A recipe's `delete`, `discard`, `history` or `layout` act asks and an ordinary grant covers it; a cloud
@@ -165,7 +172,7 @@ overwrites. The written file is unratified: the Regent reviews it and ratifies i
   the Judge's pop-up, or says No. The grant kinds stay as they are.
 
 Limits of the reading, stated: `-B` reads every recipe of the chain, up to date or not (more asks, never fewer); a
-variable the agent's shell exported on an earlier line is not seen; with `.ONESHELL`, a recipe line holding a `cd` asks
+variable the agent's shell exported in an earlier command, or that a file read by `source` or `.` exports, is not seen; with `.ONESHELL`, a recipe line holding a `cd` asks
 instead of being read.
 
 **regency's own Makefile** (repository root, never shipped): `PYTHON ?= python`; `gate`, whose prerequisites are CI's
