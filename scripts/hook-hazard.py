@@ -211,6 +211,8 @@ CD_COMMANDS = {"cd", "pushd", "popd", "chdir", "set-location", "sl", "push-locat
 UNGRANTABLE = {"dd", "mkfs", "format", "diskpart", "docker"} | SQL_CLIENTS  # data outside files: never granted
 GLOB = re.compile(r"[*?\[]")
 GIT_MOVED = re.compile(r"(?i)\bGIT_(?:DIR|WORK_TREE|COMMON_DIR)\b|\bcore\.worktree\b")  # an export or $env: is no segment to read
+SHELL_C = re.compile(r"-[A-Za-z]*c[A-Za-z]*")  # a shell's -c, -lc, -ic: its next word is the command text
+FIND_EXEC = {"-exec", "-execdir", "-ok", "-okdir"}
 SUBSTITUTION = re.compile(r"\$\(|`|<\(")  # what it prints joins the line, and nothing here knows what that is
 
 
@@ -564,8 +566,8 @@ def acts(command, cwd, depth=0, root=None, deadline=None, physical=False, makes=
         w = words(seg)
         if depth < 3 and any(name(t) in SHELLS for t in seg[:1] + w[:1]):
             started = bool(w) and name(w[0]) in ("bash", "sh") and shell_mode(w[1:], False, started=True)
-            for t in seg[1:]:
-                if " " in t:
+            for i, t in enumerate(seg[1:], 1):
+                if " " in t or SHELL_C.fullmatch(seg[i - 1]):  # `bash -c make`: one word is a command too (D7)
                     out += acts(t, here, depth + 1, root, deadline, started, makes, line)
         if w and name(w[0]) == "set":
             physical = shell_mode(w[1:], physical)
@@ -580,6 +582,10 @@ def acts(command, cwd, depth=0, root=None, deadline=None, physical=False, makes=
         before = seg[:len(seg) - len(w)]
         blind = SUBSTITUTION.search(text) or any(name(t) == "xargs" or t.split("=")[0] in ("-C", "--chdir") for t in before)
         run = words(w[1:]) if w and name(w[0]) in ("sudo", "doas") else w
+        ran_by = next((i for i, a in enumerate(run) if a in FIND_EXEC), None) if run and name(run[0]) == "find" else None
+        if ran_by is not None and run[ran_by + 1:] and name(run[ran_by + 1]) in MAKES:  # once per file found (D7)
+            out += make_acts(run[ran_by + 1:], before, here, root, deadline, depth, True, line) if makes else []
+            continue
         if run and name(run[0]) in MAKES:
             if run is not w:  # sudo make: installing as root still asks, never granted, whatever the recipes hold
                 out.append(("install", f"{name(w[0])} {name(run[0])}", None))
@@ -753,8 +759,8 @@ def line_segments(line, depth=0):
         w = words(w[1:]) if w and name(w[0]) in ("sudo", "doas") else w
         yield seg, w
         if depth < 3 and any(name(t) in SHELLS for t in seg[:1] + w[:1]):
-            for t in w[1:]:
-                if " " in t:
+            for i, t in enumerate(w[1:], 1):
+                if " " in t or SHELL_C.fullmatch(w[i - 1]):
                     yield from line_segments(t, depth + 1)
 
 
@@ -1300,7 +1306,11 @@ def make_cases(tmp, ev, verdict, reason):
         cases.append((got == "ask" and why.startswith("consent") and "unratified" in why and "station.py ratify" in why,
                       f"AC14 Q2 a make on an unratified Makefile asks as consent, naming station.py ratify; delete ** covers nothing: {cmd}"))
     cases.append((not ran.exists(), "AC14 Q2 and the hook ran no make on it: its $(shell ...) left no mark"))
-    for cmd in ("make --version", "make -v", "make -C src all", "make -f absent.mk x", "echo make clean", "command -v make"):
+    for cmd in ("bash -c make", "sh -c make", "bash -lc 'make'", "find . -exec make clean \\;", "find . -name x -execdir gmake {} +"):
+        got, why = pre(cmd, sid="mk0")
+        cases.append((got == "ask" and why.startswith("consent"), f"D7 a make in a one-word sh -c, or under find -exec, is read: {cmd}"))
+    for cmd in ("make --version", "make -v", "make -C src all", "make -f absent.mk x", "echo make clean", "command -v make",
+                "bash -c ls", "find . -exec cat {} \\;"):
         cases.append((pre(cmd)[0] == "allow", f"a make that reads no Makefile passes as before: {cmd}"))
     if not station.make_version(station.make_cmd()):
         print("hook-hazard: no GNU make on PATH: the recipe-level cases did not run")
