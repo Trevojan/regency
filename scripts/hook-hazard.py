@@ -12,6 +12,11 @@ PreToolUse   classify every command segment:
                consent       packs.py / judge.py / station.py ratify --yes        ask (the Regent's alone, T5)
                grant store   a shell command that writes a JD.md, judge.json,     deny: only the Regent's words
                              session grants or station.json                       change them (library/judge.md)
+               make          on a Makefile unratified, STALE, or one make would    ask as consent (never granted)
+                             read past it (-e, -E, -I, a variable set for it)
+                             on a ratified Makefile: `make -n` read as typed       each recipe act as if typed: a
+                                                                                   grant covers it; a target's second
+                                                                                   ask carries the Judge's proposal
              A 'cd' earlier in the chain moves where later paths resolve, as bash moves it (logically, until the line
              turns physical mode on: set -P, set -o physical). A recursive removal also names every repository nested
              below the folders it names (git clean's single -f, the bare ones), and the repository's own .git when it
@@ -47,6 +52,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import hook_wire as wire  # noqa: E402
 import judge  # noqa: E402  (the Regent's grants, R15)
+import station  # noqa: E402  (the Makefile's fingerprint, its ratification, make's cleaned environment)
 
 _spec = importlib.util.spec_from_file_location("guard_push", HERE / "guard-push.py")
 guard_push = importlib.util.module_from_spec(_spec)
@@ -543,10 +549,11 @@ def act_paths(kind, label, w, here, root=None, deadline=None):
     return (named or ([judge.ALL] if below else [])) + below
 
 
-def acts(command, cwd, depth=0, root=None, deadline=None, physical=False):
+def acts(command, cwd, depth=0, root=None, deadline=None, physical=False, makes=True):
     """Every finding with the paths it names: [(kind, label, paths)], nested shells included. A 'cd' moves where the later
     segments of the chain resolve their paths, as bash moves (moved): logically, until the line turns physical mode on
-    (shell_mode), and a line this reader cannot place leaves a None for no grant to cover."""
+    (shell_mode), and a line this reader cannot place leaves a None for no grant to cover. makes: read a make as
+    make_acts does (False: a line make itself ran under -n, whose own output follows; or findings(), which runs nothing)."""
     out, here = [], Path(cwd) if cwd else None
     root = root or here
     text = re.sub(r"\\\r?\n", " ", guard_push.data_only(command))
@@ -556,7 +563,7 @@ def acts(command, cwd, depth=0, root=None, deadline=None, physical=False):
             started = bool(w) and name(w[0]) in ("bash", "sh") and shell_mode(w[1:], False, started=True)
             for t in seg[1:]:
                 if " " in t:
-                    out += acts(t, here, depth + 1, root, deadline, started)
+                    out += acts(t, here, depth + 1, root, deadline, started, makes)
         if w and name(w[0]) == "set":
             physical = shell_mode(w[1:], physical)
             continue
@@ -567,11 +574,17 @@ def acts(command, cwd, depth=0, root=None, deadline=None, physical=False):
             # a 'cd' inside ( ) ends with it, and which ones those are is more than this reader follows
             here = None if "(" in text or not target or target[0] == "-" else moved(target[0], here, mode)
             continue
+        before = seg[:len(seg) - len(w)]
+        blind = SUBSTITUTION.search(text) or any(name(t) == "xargs" or t.split("=")[0] in ("-C", "--chdir") for t in before)
+        run = words(w[1:]) if w and name(w[0]) in ("sudo", "doas") else w
+        if run and name(run[0]) in MAKES:
+            if run is not w:  # sudo make: installing as root still asks, never granted, whatever the recipes hold
+                out.append(("install", f"{name(w[0])} {name(run[0])}", None))
+            out += make_acts(run, before, here, root, deadline, depth, blind) if makes else []
+            continue
         f = classify_words(w)
         if f:
             paths = act_paths(f[0], f[1], w, here, root, deadline)
-            before = seg[:len(seg) - len(w)]
-            blind = SUBSTITUTION.search(text) or any(name(t) == "xargs" or t.split("=")[0] in ("-C", "--chdir") for t in before)
             out.append((f[0], f[1], [None] if blind and paths is not None else paths))
     if GIT_MOVED.search(text):
         out = [(k, lbl, [None] if lbl.startswith("git ") and ps is not None else ps) for k, lbl, ps in out]
@@ -579,8 +592,181 @@ def acts(command, cwd, depth=0, root=None, deadline=None, physical=False):
 
 
 def findings(command, depth=0):
-    """Every finding in a command, nested shells included: [(kind, label)]."""
-    return [(k, lbl) for k, lbl, _ in acts(command, None, depth)]
+    """Every finding in a command, nested shells included: [(kind, label)]. It runs nothing, so a make is not read."""
+    return [(k, lbl) for k, lbl, _ in acts(command, None, depth, makes=False)]
+
+
+# ---------- make: the Makefile is code; read it only once the Regent ratified it -----------------------------------
+
+MAKES = {"make", "gmake"}
+MAKE_VALUE = set("CfIoWE")  # GNU make's short options whose value is the rest of the word or the next word
+MAKE_NUMBER = set("jl")     # and those whose number is optional: glued, or the next word when it is one
+MAKE_LONG = {"--directory": "C", "--file": "f", "--makefile": "f", "--include-dir": "I", "--old-file": "o",
+             "--assume-old": "o", "--what-if": "W", "--new-file": "W", "--assume-new": "W", "--eval": "E",
+             "--environment-overrides": "e", "--jobs": "j", "--load-average": "l", "--max-load": "l",
+             "--version": "v", "--help": "h"}  # read as getopt_long reads them: a unique prefix names the option
+MAKE_PAST = {"e": "-e lets the environment override what the Regent ratified",
+             "E": "--eval adds Makefile text nobody ratified",
+             "I": "-I can change which file an include reads"}
+MAKE_DIR = re.compile(r"^\S*make(?:\[\d+\])?: (Entering|Leaving) directory [`'](.*)'$")
+MAKE_SAYS = re.compile(r"^\S*make(?:\[\d+\])?: ")  # make's own messages: nothing a shell runs
+ONESHELL = re.compile(r"(?m)^\s*\.ONESHELL\s*:")
+CD_WORD = re.compile(r"(?:^|[;&|(\s])(?:cd|pushd|popd|chdir)(?=$|[\s;&|)])")
+
+
+class Recipe(str):
+    """The label of an act read from a make recipe. goal names the Makefile and the targets, so the Judge's offer can
+    count the asks of one target in a session; shown, it reads 'make clean'."""
+
+    def __new__(cls, text, goal, shown):
+        label = super().__new__(cls, text)
+        label.goal, label.shown = goal, shown
+        return label
+
+
+def make_args(args):
+    """GNU make's own reading of its words: {dirs, files, targets, assigns, past (letters of MAKE_PAST), info}. A word
+    holding '=' is a variable it sets; '--' ends the options; -v and -h read no Makefile (info). -j and -l take their
+    number glued, or as the next word when that is a number, as GNU make reads them."""
+    out = {"dirs": [], "files": [], "targets": [], "assigns": [], "past": [], "info": False}
+    i, ended = 0, False
+    while i < len(args):
+        word, i = args[i], i + 1
+        if ended or word == "-" or not word.startswith("-"):
+            out["assigns" if "=" in word else "targets"].append(word)
+            continue
+        if word == "--":
+            ended = True
+            continue
+        letters = []  # (option letter, its value)
+        if word.startswith("--"):
+            given, glued, value = word.partition("=")
+            found = [o for o in MAKE_LONG if o.startswith(given)]
+            letter = MAKE_LONG.get(given) or (MAKE_LONG[found[0]] if len(found) == 1 else None)
+            letters = [(letter, value)] if letter else []
+        else:
+            rest = word[1:]
+            while rest:
+                letter, rest = rest[0], rest[1:]
+                letters.append((letter, rest if letter in MAKE_VALUE | MAKE_NUMBER else ""))
+                if letter in MAKE_VALUE | MAKE_NUMBER:
+                    glued = bool(rest)
+                    break
+            else:
+                glued = True
+        for letter, value in letters:
+            if letter in MAKE_VALUE and not glued and i < len(args):
+                value, i = args[i], i + 1
+            elif letter in MAKE_NUMBER and not glued and i < len(args) and re.fullmatch(r"\d+(?:\.\d+)?", args[i]):
+                i += 1
+            if letter == "C":
+                out["dirs"].append(value)
+            elif letter == "f":
+                out["files"].append(value)
+            out["past"] += [letter] if letter in MAKE_PAST else []
+            out["info"] = out["info"] or letter in "vh"
+    return out
+
+
+def make_acts(w, before, here, root, deadline, depth, blind):
+    """A make, read as the Regent ratified it (skills/station/SKILL.md, "Make"). Q2: on a Makefile unratified or STALE, or
+    one make would read past what was ratified, it asks as consent, which no grant covers; with no Makefile to read it
+    passes. Q1: on a ratified one, each recipe line `make -n` prints is read as if typed in its folder (recipe_acts)."""
+    opts = make_args(w[1:])
+    if opts["info"]:
+        return []  # make --version, make --help: no Makefile is read
+    shown = f"{name(w[0])} {' '.join(opts['targets']) or '(its default goal)'}"
+
+    def consent(why):
+        return [("consent", f"{shown}: {why}", None)]
+
+    where = here
+    for d in opts["dirs"]:
+        where = resolve(d, where) if where is not None and d else None
+    words_ = opts["targets"] + opts["files"] + opts["dirs"]
+    if blind or where is None or any(re.search(r"[$`]", t) for t in words_) or "-" in opts["files"]:
+        return consent("a folder, a file or a word no script can know, so no Makefile can be checked; make runs what it "
+                       "reads (skills/station/SKILL.md, Make)")
+    if not Path(where).is_dir():
+        return []  # make stops: no such folder
+    files = [resolve(f, where) for f in opts["files"]] or [station.makefile(Path(where))]
+    files = [f for f in files if f is not None and Path(f).is_file()]
+    if not files:
+        return []  # no Makefile to read: as today
+    repo = wire.repo_root(Path(where))
+    state, _, fp = station.ratification(repo)
+    ratified = Path(os.path.realpath(str(repo / fp["file"]))) if fp else None
+    review = "review: station.py ratify; the Regent ratifies with 'ratify makefile' (skills/station/SKILL.md, Make)"
+    if state != "ratified":
+        why = {"STALE": "changed since the Regent ratified it", "dynamic": "has a dynamic include, so it cannot be ratified"}
+        return consent(f"{fp['file'] if fp else files[0]} is {state or 'unratified'}"
+                       f"{': ' + why[state] if state in why else ' on this machine'}; make runs what it reads "
+                       f"($(shell ...) even under -n), so only the Regent's yes runs it ({review})")
+    other = [f for f in files if Path(os.path.realpath(str(f))) != ratified]
+    if other:
+        return consent(f"{other[0]} is not the Makefile the Regent ratified ({ratified}); make runs what it reads ({review})")
+    if opts["past"]:
+        return consent(MAKE_PAST[opts["past"][0]])
+    if opts["assigns"] or any(ASSIGNMENT.match(t) for t in before):
+        return consent("a variable set for make changes what the ratified Makefile runs, and the hook does not run it to "
+                       "see: set it in the Makefile and ratify that, or ask the Regent")
+    if any(os.environ.get(v) for v in station.MAKE_ENV_DROP):
+        return consent(f"{', '.join(v for v in station.MAKE_ENV_DROP if os.environ.get(v))} set in the environment: make "
+                       "would read more than the Regent ratified")
+    make = station.make_cmd()
+    if not make or not station.make_version(make):
+        return consent("no GNU make here to read its recipes with (only GNU make is read)")
+    if "/" in w[0] and os.path.realpath(w[0]) != os.path.realpath(make[0]):
+        return consent(f"{w[0]} is not the GNU make on PATH ({make[0]}): what it runs is not read")
+    if depth >= 3:
+        return consent("a make inside a make inside a make: not read deeper")
+    try:
+        return recipe_acts(make, ratified, Path(where), opts["targets"], shown, root, deadline, depth)
+    except OutOfTime:
+        return consent(f"its recipes were not read: reading them (make -n) ran out of the line's "
+                       f"{max(judge.WALK_SECONDS, 0):g} s")
+
+
+def recipe_acts(make, makefile, where, targets, shown, root, deadline, depth):
+    """Every act a ratified Makefile's recipes would run for these targets, read as if typed: `make -n -B -k -w -f
+    <makefile> <targets>` in the cleaned environment station.py uses (MAKEFLAGS, MFLAGS, GNUMAKEFLAGS, MAKEFILES removed,
+    no -e), within the line's deadline. -B prints every recipe of the chain, up to date or not; -k goes on past an error;
+    -w names each folder a sub-make enters, so each line is read where it runs. A make line followed by the sub-make it
+    started is not read again: under -n, make runs a line that holds $(MAKE), and its output follows.
+
+    make -n is no dry run of the Makefile itself: it runs `+` lines and lines holding $(MAKE), and $(shell ...) while it
+    parses. That is why the hook calls it only on a Makefile the Regent ratified, whose review named every such line."""
+    left = (deadline - time.monotonic()) if deadline is not None else judge.WALK_SECONDS
+    if left <= 0:
+        raise OutOfTime
+    code, out, err = station.make_call(make, ["-n", "-B", "-k", "-w", "-f", str(makefile), *targets], where,
+                                       timeout=left, extra={"LC_ALL": "C"})
+    if code == 124 and err.startswith("timed out"):
+        raise OutOfTime
+    goal = f"{makefile} {' '.join(targets)}"
+    oneshell = any(ONESHELL.search(station.read(makefile.parent, name) or "")
+                   for name in [makefile.name, *(station.fingerprint(makefile.parent) or {}).get("includes", [])])
+    lines, folders, found = re.sub(r"\\\r?\n", " ", out).splitlines(), [where], []
+    for i, line in enumerate(lines):
+        in_time(deadline)
+        moved_to = MAKE_DIR.match(line)
+        if moved_to:
+            folders = folders + [Path(moved_to.group(2))] if moved_to.group(1) == "Entering" else folders[:-1] or [where]
+            continue
+        if not line.strip() or MAKE_SAYS.match(line):
+            continue
+        if oneshell and CD_WORD.search(line):
+            return [("consent", f"{shown}: .ONESHELL carries a 'cd' from one recipe line to the next, which this reader "
+                                "does not follow", None)]
+        if touches_store(line):
+            found.append(("store", f"{shown}: {line.strip()[:80]}", None))
+        started = MAKE_DIR.match(lines[i + 1]) if i + 1 < len(lines) else None
+        ran = bool(started) and started.group(1) == "Entering"
+        there = "" if folders[-1] == where else f" (in {os.path.relpath(folders[-1], where)})"
+        for kind, label, paths in acts(line, folders[-1], depth + 1, root, deadline, makes=not ran):
+            found.append((kind, Recipe(f"{shown}: {line.strip()[:120]}{there}", goal, shown) if kind in judge.KINDS
+                          else label if kind.startswith("cloud") else f"{shown}: {label}", paths))
+    return found
 
 
 STORE_MARK = re.compile(r"(?i)(?:^|[\\/\s'\"`=(,])(JD\.md|judge\.json|station\.json|[\w.-]*\.grants\.json)(?=$|[\s'\"`),;])")
@@ -665,20 +851,23 @@ def respond(event):
         return wire.permission("deny", f"cloud write '{missing[0]}' was not confirmed by the Regent in this pass. "
                                        "Cloud belongs to its owner: reads run freely, a write runs only when the "
                                        "Regent quotes that exact command in a message (conventions §6)")
-    if touches_store(command):
+    if touches_store(command) or any(kind == "store" for kind, _, _ in found_all):
         return wire.permission("deny", "this command would change a grant store (a JD.md, judge.json, the session's "
                                        "grants, or station.json, the ratified Makefiles): only the Regent's own words "
                                        "change them. Ask the Regent for a 'grant:' line, or run /regency:judge; a "
                                        "Makefile, for 'ratify makefile' (library/judge.md)")
     local = sorted((f for f in found_all if f[0] in ORDER and f[0] != "cloud-write"), key=lambda f: ORDER[f[0]])
-    if local and local[0][0] == "consent":
-        return wire.permission("ask", f"consent: '{local[0][1]}' widens what runs without asking (a pack's hooks, a "
-                                      "grant store that changed, or a Makefile make may now read). Only the Regent "
-                                      "approves it, after reading the review the same command prints without --yes (T5)")
     open_ = [(k, lbl, ps) for k, lbl, ps in local if not judge.covers(event, repo, k, ps)]
     if not open_:
         return None
     kind, label, paths = open_[0]
+    if kind == "consent" and label.split(" ", 1)[0] in MAKES:
+        return wire.permission("ask", f"consent: '{label}'. Only the Regent's yes runs it; no grant covers it")
+    if kind == "consent":
+        return wire.permission("ask", f"consent: '{label}' widens what runs without asking (a pack's hooks, a "
+                                      "grant store that changed, or a Makefile make may now read). Only the Regent "
+                                      "approves it, after reading the review the same command prints without --yes (T5)")
+    offer = not isinstance(label, Recipe) or second_ask(event, label.goal)
     reason = f"{kind}: '{label}' needs the Regent's yes (conventions §5)"
     if paths is not None and None in paths:
         reason += ". No script can tell where it lands, so no grant covers it"
@@ -686,7 +875,9 @@ def respond(event):
             reason += f": the search for where it lands ran out of its {max(judge.WALK_SECONDS, 0):g} s"
     stale = judge.stale(repo)
     tail = f". {len(stale)} grant store(s) STALE until the Regent says 'ratify grants'" if stale else ""
-    if paths is not None and None not in paths:
+    if paths is not None and None not in paths and not offer:
+        reason += f". If '{label.shown}' asks again in this session, the Judge offers the grant that would cover it"
+    elif paths is not None and None not in paths:
         note = " (/regency:judge; 1 of {n}: once it is recorded, the next ask proposes the rest)"
         room = wire.MAX_LINE - len(reason) - len(". No grant covers it; the Judge proposes ''") - len(note) - len(tail)
         lines = judge.proposals(kind, paths, repo, room)
@@ -695,6 +886,15 @@ def respond(event):
         more = note.format(n=len(lines)) if len(lines) > 1 else " (/regency:judge)"
         reason += f". No grant covers it; the Judge proposes '{lines[0]}'{more}"
     return wire.permission("ask", reason + tail)
+
+
+def second_ask(event, goal):
+    """Count one more ask of this make target in the session; True from its second (skills/station/SKILL.md, Make: the
+    Judge proposes the grant that would cover a target the Regent keeps being asked about)."""
+    st = wire.load_state(event, "make") or {"asks": {}}
+    st["asks"][goal] = st["asks"].get(goal, 0) + 1
+    wire.save_state(event, "make", st)
+    return st["asks"][goal] >= 2
 
 
 TABLE = [  # command, expected PreToolUse verdict with no confirmation
@@ -972,7 +1172,108 @@ def selftest():
                          encoding="utf-8")
         out = respond(ev("PreToolUse", "git reset --hard", sid="s6"))
         cases.append((verdict(out) == "ask" and "STALE" in reason(out), "a changed table is STALE: it grants nothing and says so"))
+        cases += make_cases(tmp, ev, verdict, reason)
         return wire.check(cases)
+
+
+def make_cases(tmp, ev, verdict, reason):
+    """station-make T9, AC14 (Q1 recipe-level reading, Q2 consent before any make on an unratified or STALE Makefile).
+    mk holds a Makefile whose recipes delete, print, recurse, write to the cloud and to a grant store, and lib/ a second
+    Makefile nobody ratified. ran is the mark its $(shell ...) leaves when make reads it."""
+    mk = wire.build_fixture(Path(tmp) / "mk")
+    (mk / "build").mkdir()
+    (mk / "lib").mkdir()
+    ran = mk / "ran"
+    (mk / "Makefile").write_text(
+        "X := $(shell touch ran)\n"
+        "clean: ; rm -rf build\n"
+        "hello: ; @echo hi\n"
+        "sub: ; $(MAKE) -C lib wipe\n"
+        "nested: ; make -C lib wipe\n"
+        "cloud: ; kubectl delete ns web\n"
+        "store: ; echo x > JD.md\n"
+        "inside: ; cd lib && rm -rf data\n"
+        ".PHONY: clean hello sub nested cloud store inside\n", encoding="utf-8")
+    (mk / "lib" / "Makefile").write_text("wipe: ; rm -rf data\n", encoding="utf-8")
+    (mk / "other.mk").write_text("hello: ; @echo other\n", encoding="utf-8")
+
+    def pre(cmd, sid="mk1", cwd=mk):
+        out = respond(ev("PreToolUse", cmd, sid=sid, cwd=cwd))
+        return verdict(out), reason(out)
+
+    cases = []
+    judge.record(ev("x", "", sid="mk0"), mk, "delete ** -- this repository", "Regent: message")
+    for cmd in ("make clean", "make -n clean", "make hello", "make", "gmake hello", "make -C . hello", "make -f Makefile hello",
+                "bash -c 'make hello'", "env make hello", "time make -s hello", "cd lib && make -C .. hello"):
+        got, why = pre(cmd, sid="mk0")
+        cases.append((got == "ask" and why.startswith("consent") and "unratified" in why and "station.py ratify" in why,
+                      f"AC14 Q2 a make on an unratified Makefile asks as consent, naming station.py ratify; delete ** covers nothing: {cmd}"))
+    cases.append((not ran.exists(), "AC14 Q2 and the hook ran no make on it: its $(shell ...) left no mark"))
+    for cmd in ("make --version", "make -v", "make -C src all", "make -f absent.mk x", "echo make clean", "command -v make"):
+        cases.append((pre(cmd)[0] == "allow", f"a make that reads no Makefile passes as before: {cmd}"))
+    if not station.make_version(station.make_cmd()):
+        print("hook-hazard: no GNU make on PATH: the recipe-level cases did not run")
+        return cases
+    station.ratify(mk, yes=True)
+    cases.append((pre("make hello")[0] == "allow" and ran.exists(),
+                  "AC14 Q1 a ratified Makefile's harmless target passes (and make -n read it: its $(shell ...) ran)"))
+    got, why = pre("make clean")
+    cases.append((got == "ask" and why.startswith("delete: 'make clean: rm -rf build'") and "proposes" not in why
+                  and "asks again" in why, f"AC14 Q1 'make clean' asks as delete build, and offers no grant yet ({why[:120]})"))
+    got, why = pre("make clean")
+    cases.append((got == "ask" and "the Judge proposes 'grant: delete build/** for session" in why,
+                  f"AC14 the second ask of 'clean' in the session carries the Judge's proposal ({why[-90:]})"))
+    cases.append(("proposes" not in pre("make clean", sid="mk2")[1], "the count is per session"))
+    judge.record(ev("x", "", sid="mk1"), mk, "delete build/** -- generated output", "Regent: message")
+    cases.append((pre("make clean")[0] == "allow" and pre("make -j 4 clean")[0] == "allow" and pre("make clean", sid="mk2")[0] == "ask",
+                  "AC14 a 'delete build/**' grant lets 'make clean' run, in its session only"))
+    got, why = pre("make sub")
+    cases.append((got == "ask" and "'make sub: rm -rf data (in lib)'" in why, f"a $(MAKE) recursion is read where the sub-make runs ({why[:100]})"))
+    got, why = pre("make inside")
+    cases.append((got == "ask" and "grant: delete lib/data for session" in pre("make inside")[1], f"a 'cd' in a recipe line moves it ({why[-80:]})"))
+    got, why = pre("make nested")
+    cases.append((got == "ask" and why.startswith("consent") and "not the Makefile the Regent ratified" in why,
+                  "a make a recipe types on a Makefile nobody ratified asks as consent"))
+    cases.append((pre("make cloud")[0] == "deny", "a cloud write in a recipe is denied, as typed"))
+    cases.append((pre("make store")[0] == "deny", "a recipe that writes a grant store is denied"))
+    cases.append((pre("sudo make hello")[0] == "ask", "sudo make still asks as install"))
+    cases.append((pre("bash -c 'make clean'", sid="mk3")[0] == "ask" and pre("cd src && make -C .. clean")[0] == "allow",
+                  "a make inside a shell, or after a cd, is read where it runs"))
+    for cmd in ("make clean V=1", "FOO=1 make hello", "env FOO=1 make hello", "make -e hello", "make --eval='x: ; rm -rf y' hello",
+                "make -I lib hello", "make -f other.mk hello", "make -C \"$X\" hello", "make $(echo hello)", "xargs make < t",
+                "make -f - hello"):
+        got, why = pre(cmd)
+        cases.append((got == "ask" and why.startswith("consent"), f"a make that would read past what was ratified asks as consent: {cmd}"))
+    os.environ["MAKEFILES"] = str(mk / "other.mk")
+    got, why = pre("make hello")
+    os.environ.pop("MAKEFILES")
+    cases.append((got == "ask" and "MAKEFILES" in why, "MAKEFILES in the environment: consent"))
+    budget, judge.WALK_SECONDS = judge.WALK_SECONDS, -1.0
+    got, why = pre("make hello")
+    judge.WALK_SECONDS = budget
+    cases.append((got == "ask" and "ran out of" in why, f"a reading that runs out of the line's time asks, and says so ({why[-70:]})"))
+    one = wire.build_fixture(Path(tmp) / "one")
+    (one / "Makefile").write_text("hello: ; @echo hi\n.ONESHELL:\nmove:\n\tcd lib\n\trm -rf data\n", encoding="utf-8")
+    station.ratify(one, yes=True)
+    got, why = pre("make move", cwd=one)
+    cases.append((got == "ask" and why.startswith("consent") and ".ONESHELL" in why and pre("make hello", cwd=one)[0] == "allow",
+                  "with .ONESHELL a recipe line holding a 'cd' asks instead of being read where it does not run"))
+    slow = wire.build_fixture(Path(tmp) / "slow")
+    (slow / "Makefile").write_text("X := $(shell sleep 3)\nhello: ; @echo hi\n", encoding="utf-8")
+    station.ratify(slow, yes=True)
+    budget, judge.WALK_SECONDS = judge.WALK_SECONDS, 0.4
+    start = time.monotonic()
+    got, why = pre("make hello", cwd=slow)
+    spent, judge.WALK_SECONDS = time.monotonic() - start, budget
+    cases.append((got == "ask" and "ran out of" in why and spent < 2.0,
+                  f"a make -n still running at the line's deadline is stopped, and the act asks ({spent:.2f} s)"))
+    with (mk / "Makefile").open("a", encoding="utf-8") as f:
+        f.write("# one byte more\n")
+    for cmd in ("make hello", "make -n hello"):
+        got, why = pre(cmd)
+        cases.append((got == "ask" and why.startswith("consent") and "STALE" in why and "station.py ratify" in why,
+                      f"AC14 Q2 a STALE Makefile asks as consent: {cmd}"))
+    return cases
 
 
 def repository_edge_cases(tmp, root, ev, verdict, reason):

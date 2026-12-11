@@ -143,10 +143,28 @@ overwrites. The written file is unratified: the Regent reviews it and ratifies i
 
 **`line`.** Names the runner: `make <version> · ratified|STALE|unratified · gate -> n check(s)`.
 
-**Targets and the Judge.** On a ratified Makefile, `hook-hazard.py` reads `make -n -f <file> <target>` as if its lines
-were typed, so a recipe's `delete`, `discard`, `history` or `layout` act asks and is covered by an ordinary grant.
-When the same target asks a second time in a session, the Judge proposes the grant that would cover it in its pop-up;
-the Regent picks the scope or says No. The grant kinds stay as they are.
+**Targets and the Judge.** `hook-hazard.py` reads every agent `make` and `gmake` (after `sudo`, `env`, a `cd`, with
+`-C`, `-f`, `--directory`, `--file` and targets):
+
+- No Makefile to read (none in its folder and no `-f`; `--version`, `--help`): it passes, as before.
+- A Makefile unratified or STALE, or a file that is not the one ratified: it asks as `consent`, which no grant covers,
+  naming `station.py ratify`; `make -n` too, since make runs `$(shell …)` while it parses. So does a make that would read
+  past what was ratified: `-e`, `--eval`, `-I`, a variable set on its command line or before it (`V=1`, `FOO=1 make`),
+  `MAKEFLAGS`, `MFLAGS`, `GNUMAKEFLAGS` or `MAKEFILES` in the hook's environment, a folder or word no script can know,
+  or a make that is not the GNU make on `PATH`. Under `sudo` it also asks as `install`.
+- A ratified Makefile: the hook runs `make -n -B -k -w -f <file> <targets>` in the cleaned environment above (plus
+  `LC_ALL=C`) inside the line's 3 seconds, and reads each printed line as if typed in the folder it runs in (a sub-make's
+  folder too). A recipe's `delete`, `discard`, `history` or `layout` act asks and an ordinary grant covers it; a cloud
+  write, an install and a write to a grant store keep their own verdicts. A reading that runs out of time asks and says
+  so. `make -n` still runs `+` lines, lines holding `$(MAKE)` and `$(shell …)`: that is why the hook calls it only on a
+  ratified Makefile, whose review names each of them.
+- When the same target asks a second time in a session, the ask carries the Judge's proposal for the grant that would
+  cover it, as an ask for a typed act does (the first ask says it will); the Regent records it with a `grant:` line or
+  the Judge's pop-up, or says No. The grant kinds stay as they are.
+
+Limits of the reading, stated: `-B` reads every recipe of the chain, up to date or not (more asks, never fewer); a
+variable the agent's shell exported on an earlier line is not seen; with `.ONESHELL`, a recipe line holding a `cd` asks
+instead of being read.
 
 **regency's own Makefile** (repository root, never shipped): `PYTHON ?= python`; `gate`, whose prerequisites are CI's
 checks (`build-check`, `conventions`, `doctor`); and `resume`, the return inputs of conventions §10 in order. It is

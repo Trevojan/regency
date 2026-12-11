@@ -235,10 +235,11 @@ def make_env():
     return env
 
 
-def make_call(make, args, cwd, timeout=60):
-    """(exit code, stdout, stderr) of one make call; never raises. Never adds -e."""
+def make_call(make, args, cwd, timeout=60, extra=None):
+    """(exit code, stdout, stderr) of one make call; never raises. Never adds -e. extra: variables set on top of the
+    cleaned environment (hook-hazard.py sets LC_ALL=C, so make's own messages read the same on every machine)."""
     try:
-        r = subprocess.run([*make, *args], cwd=str(cwd), env=make_env(), stdin=subprocess.DEVNULL,
+        r = subprocess.run([*make, *args], cwd=str(cwd), env={**make_env(), **(extra or {})}, stdin=subprocess.DEVNULL,
                            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
         return r.returncode, r.stdout, r.stderr
     except subprocess.TimeoutExpired:

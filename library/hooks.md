@@ -119,8 +119,15 @@ read as the act itself. `hook-journal.py` reads git verbs the same way.
 | `delete` | `rm`, `Remove-Item`, `git clean -f`, `git branch -D`, `find -delete`, `DROP TABLE` | ask | file paths yes; SQL, docker, disk tools never |
 | `layout` | `git worktree add/remove` | ask | yes, with `**` |
 | `install` | `sudo …`, `apt-get install`, `brew install`, `winget install` | ask | never |
-| `consent` | `packs.py ratify --yes`, `judge.py ratify --yes`, `station.py ratify --yes` | ask | never |
+| `consent` | `packs.py ratify --yes`, `judge.py ratify --yes`, `station.py ratify --yes`; a `make` on a Makefile unratified, STALE or read past what was ratified | ask | never |
+| `make` recipe | on a ratified Makefile, each line `make -n` prints, read as typed (`skills/station/SKILL.md`, "Make") | the line's own verdict | as for that act |
 | grant store | a redirect into, or a non-reading command naming, a `JD.md`, `judge.json`, session grants or `station.json` | **deny** | never |
+
+**Reading `make`.** A Makefile is code, so `make` is read only as the Regent ratified it (`station.json`, read through
+`station.ratification`): on a Makefile unratified or STALE it asks as consent, and on a ratified one the hook runs
+`make -n -B -k -w` in station.py's cleaned environment, inside the line's deadline, and reads each printed line where it
+runs; a target that asks a second time in a session carries the Judge's proposal (session state `make`). Which words
+make it ask, and the limits, are in `skills/station/SKILL.md`, "Make".
 
 Commands are tokenised by `guard-push.py`'s quote-aware splitter: text inside a commit message or an
 `echo` is not a command; `bash -c "…"` is read inside. Every segment of a chain is judged: a confirmed
@@ -386,6 +393,7 @@ fails open on a surface becomes visible (R11.11; `library/health.md` §6).
 | `~/.claude/regency/judge.json` | verbs, judge, `judge.py ratify --yes` | every grant check (fingerprints, sources) | machine, outside any repository |
 | `~/.claude/regency/station.json` | `station.py ratify --yes` (the Regent's yes); verbs on `ratify makefile` (`station.ratify`) | `station.py` before any make call that reads a Makefile | machine, outside any repository |
 | `<state>/sessions/<session>.cloud.json` | verbs | hazard | machine, outside any repository |
+| `<state>/sessions/<session>.make.json` | hazard (asks per make target, for the Judge's offer) | hazard | machine, outside any repository |
 | `<git folder>/regency-hooks/` (marked `regency:hook-refs`), `env` in `.claude/settings.local.json` | `hook-refs.py` (`SessionStart`, `--install`; `--uninstall` takes out only these) | git, in what Claude Code starts | the clone and the folder a session opens in, never committed; never replaces a `GIT_CONFIG_*` it did not write |
 | `<state>/heartbeats/<script>.<event>` | every hook (`hook_wire.serve`) | `health.py hooks` | machine, outside any repository |
 | `<guidelines>/.packs/active.json` | `packs.py` (activate, ratify) — never a hook | `hook-packs.py`, `packs.py` | project |
