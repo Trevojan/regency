@@ -14,7 +14,8 @@ Commands
                                   the mechanical gate through mise (default when its gate task exists) or a
                                   ratified Makefile: every dependency of the gate task, or prerequisite of the
                                   gate target, runs, one verdict per check, failures carry their evidence;
-                                  exit 1 red, 2 cannot run, 3 refused (untrusted, unratified or STALE)
+                                  exit 1 red, 2 cannot run, 3 refused (untrusted, unratified or STALE, or a
+                                  Make --task other than gate)
   scaffold [--write]              propose a mise.toml from the repository's stack; --write only when
                                   no mise config exists (never overwrites)
   scaffold-makefile [--write]     the same for a Makefile: one target per test command, gate depending on them;
@@ -730,6 +731,10 @@ def gate_make(repo, task, log, timeout):
     if log and Path(log).exists():
         print(f"gate: {log} exists; a gate log is an act and is never rewritten: name a new file")
         return 2
+    if task != GATE_TASK:  # QA-station-make-01 D5: the gate runs recipes unread; another target is typed, and read, as make
+        print(f"REFUSED  station.make-gate  through Make only the '{GATE_TASK}' target runs as the gate: '{task}' runs as "
+              f"`make {task}`, whose recipes the hook reads")
+        return 3
     state, rec, fp = ratification(repo)
     if state == "dynamic":
         print(f"REFUSED  station.makefile  dynamic include ({fp['dynamic'][0]}): it cannot be ratified, so make never reads it")
@@ -1338,6 +1343,15 @@ def make_cases(tmp):
     code, text = captured(cmd_gate, w, GATE_TASK, None, 30, "make")
     cases.append((code == 3 and "STALE mid-gate" in text and not (w / "b-ran").exists(),
                   "a check that changes the Makefile stops the gate before the next make call (exit 3)"))
+
+    # QA-station-make-01 D5: through Make the gate runs only the gate target; another --task is refused, nothing run
+    c = repo("task", ".PHONY: gate clean\ngate: ;\nclean: ; rm -rf build\n")
+    (c / "build").mkdir()
+    captured(cmd_ratify, c, True)
+    code, text = captured(cmd_gate, c, "clean", None, 30, "make")
+    code_p, _ = captured(cmd_gate, c, "clean", None, 30)
+    cases.append((code == 3 and code_p == 3 and "REFUSED" in text and (c / "build").is_dir(),
+                  "D5 gate --task clean through Make: refused (exit 3), the recipe never ran"))
 
     # AC 8: the runner choice
     stub, calls_log = tmp / "stub_mise.py", tmp / "mise-calls.jsonl"
