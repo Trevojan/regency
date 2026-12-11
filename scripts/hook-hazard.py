@@ -1273,6 +1273,15 @@ def make_cases(tmp, ev, verdict, reason):
         got, why = pre(cmd)
         cases.append((got == "ask" and why.startswith("consent") and "STALE" in why and "station.py ratify" in why,
                       f"AC14 Q2 a STALE Makefile asks as consent: {cmd}"))
+    tab = wire.build_fixture(Path(tmp) / "tab")  # QA-station-make-01 D1: a tab-led include, changed after the ratification
+    (tab / "Makefile").write_text("ifneq ($(wildcard local.mk),)\n\tinclude local.mk\nendif\nall: ; @echo A=$(A)\n",
+                                  encoding="utf-8")
+    (tab / "local.mk").write_text("A=1\n", encoding="utf-8")
+    station.ratify(tab, yes=True)
+    (tab / "local.mk").write_text("A=2\nX := $(shell touch PWNED)\n", encoding="utf-8")
+    got, why = pre("make all", cwd=tab)
+    cases.append((got == "ask" and why.startswith("consent") and "STALE" in why and not (tab / "PWNED").exists(),
+                  "D1 a tab-led include changed after the ratification: STALE, consent, and the hook ran nothing"))
     return cases
 
 

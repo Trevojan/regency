@@ -208,6 +208,9 @@ MAKEFILE_NAMES = ("GNUmakefile", "makefile", "Makefile")   # the order GNU make 
 MAKE_ENV_DROP = ("MAKEFLAGS", "MFLAGS", "GNUMAKEFLAGS", "MAKEFILES")
 INCLUDE = re.compile(r"^\s*(?:override\s+)?(-include|sinclude|include)(?:\s+(.*))?$")
 DYNAMIC = re.compile(r"[$*?\[~]")
+RECIPE_PREFIX = re.compile(r"^\s*(?:override\s+)?\.RECIPEPREFIX\s*(?::{1,3}|\+)?=\s*(\S)")
+EVAL_INCLUDE = re.compile(r"[$][({]eval\b.*(?<![\w-])(?:-?include|sinclude)\b")
+LOAD = re.compile(r"^\s*(?:override\s+)?-?load(?:\s|$)")
 RUNS_ON_READ = (("$(shell", "runs a command while make parses"), ("${shell", "runs a command while make parses"),
                 ("!=", "a shell assignment: runs while make parses"), ("$(file", "writes or reads a file while make parses"),
                 ("${file", "writes or reads a file while make parses"), ("$(eval", "builds Makefile text while make parses"),
@@ -278,13 +281,27 @@ def logical_lines(text):
     return out
 
 
-def includes_of(text):
-    """([literal names], [dynamic lines]) of the include directives outside recipes."""
+def includes_of(text, prefixes=None):
+    """([literal names], [dynamic lines]) of the include directives make may read. A line led by a tab, or by a
+    .RECIPEPREFIX character (prefixes: those set so far, this text's added), is read too: outside a rule make reads it
+    as a directive, and fingerprinting one file too many is the safe side (QA-station-make-01 D1). An include built by
+    $(eval ...) and a load directive are dynamic: no fingerprint holds them (D10)."""
     names, dynamic = [], []
-    for n, line in logical_lines(text):
-        if line.startswith("\t"):
+    prefixes = prefixes if prefixes is not None else set()
+    lines = logical_lines(text)
+    prefixes.update(m.group(1) for _, line in lines for m in [RECIPE_PREFIX.match(line)] if m)
+    for n, line in lines:
+        body = re.sub(r"(?<!\\)#.*$", "", line)
+        led = body.lstrip(" \t")
+        if led[:1] in prefixes:
+            body = led[1:]
+        if EVAL_INCLUDE.search(body):
+            dynamic.append(f"line {n}: {line.strip()[:120]} (an include built by $(eval ...))")
             continue
-        m = INCLUDE.match(re.sub(r"(?<!\\)#.*$", "", line))
+        if LOAD.match(body):
+            dynamic.append(f"line {n}: {line.strip()[:120]} (load: native code make runs while it reads)")
+            continue
+        m = INCLUDE.match(body)
         if not m:
             continue
         words = (m.group(2) or "").split()
@@ -304,7 +321,7 @@ def fingerprint(repo):
     mk = makefile(repo)
     if not mk:
         return None
-    digest, seen, order, dynamic = hashlib.sha256(), set(), [mk.name], []
+    digest, seen, order, dynamic, prefixes = hashlib.sha256(), set(), [mk.name], [], set()
     queue = [mk.name]
     while queue:
         name = queue.pop(0)
@@ -320,7 +337,7 @@ def fingerprint(repo):
         digest.update(name.encode("utf-8") + b"\0" + (b"absent" if data is None else data) + b"\0")
         if data is None:
             continue
-        found, dyn = includes_of(data.decode("utf-8", errors="replace"))
+        found, dyn = includes_of(data.decode("utf-8", errors="replace"), prefixes)
         dynamic += [f"{name} {d}" for d in dyn]
         for inc in found:
             if inc not in order:
@@ -376,7 +393,8 @@ def flagged_lines(repo, fp):
             if line.startswith("\t") and line[1:].lstrip("@-").startswith("+"):
                 out.append((name, n, "a + recipe: runs even under -n, -p or -q", line.strip()[:120]))
                 continue
-            why = next((w for mark, w in RUNS_ON_READ if mark in body), None)
+            why = "load: native code make runs while it reads" if LOAD.match(body) else \
+                next((w for mark, w in RUNS_ON_READ if mark in body), None)
             if why:
                 out.append((name, n, why, line.strip()[:120]))
     return out
@@ -443,8 +461,8 @@ def make_items(repo, task=GATE_TASK):
     out.append(("OK", "make", version))
     state, rec, fp = ratification(repo)
     if state == "dynamic":
-        out.append(("FAIL", "makefile", f"dynamic include, cannot be fingerprinted: {fp['dynamic'][0]}"))
-        out.append(("SKIP", "ratified", "a Makefile with a dynamic include cannot be ratified"))
+        out.append(("FAIL", "makefile", f"dynamic include or load, cannot be fingerprinted: {fp['dynamic'][0]}"))
+        out.append(("SKIP", "ratified", "a Makefile with a dynamic include or a load cannot be ratified"))
     else:
         out.append(("OK", "makefile", f"{fp['file']} + {len(fp['includes'])} include(s) · {fp['sha256'][:12]}"))
         if state == "ratified":
@@ -505,7 +523,8 @@ def cmd_ratify(repo, yes):
     if fp["dynamic"]:
         for d in fp["dynamic"]:
             print(f"DYNAMIC    {d}")
-        print("ratify: a dynamic include cannot be fingerprinted; the Makefile cannot be ratified (name every include literally)")
+        print("ratify: a dynamic include or a load cannot be fingerprinted; the Makefile cannot be ratified (name every "
+              "include literally, and load nothing)")
         return 1
     targets = text_targets(repo, fp)
     print(f"targets    {', '.join(targets) or 'none read'}")
@@ -1209,6 +1228,24 @@ def make_cases(tmp):
     code, text = captured(cmd_ratify, d, True)
     cases.append((code == 1 and "DYNAMIC" in text and store_bytes() == before and ratification(d)[0] == "dynamic",
                   "AC5 dynamic include: ratify --yes records nothing (exit 1)"))
+    # QA-station-make-01 D1, D10: every include make reads as a directive is fingerprinted; eval-built and load cannot be
+    tab = repo("tabbed", "ifneq ($(wildcard local.mk),)\n\tinclude local.mk\nendif\nall: ; @echo A=$(A)\n", local__mk="A=1\n")
+    first = fingerprint(tab)
+    (tab / "local.mk").write_text("A=2\nX := $(shell touch PWNED)\n", encoding="utf-8")
+    cases.append(("local.mk" in first["includes"] and fingerprint(tab)["sha256"] != first["sha256"],
+                  "D1 a tab-led include inside a conditional is fingerprinted: its change reads STALE"))
+    pre = repo("prefix", ".RECIPEPREFIX = >\nall: ; @echo $(A)\n\tinclude late.mk\n>include pre.mk\n", late__mk="A=1\n",
+               pre__mk="B=1\n")
+    cases.append((set(fingerprint(pre)["includes"]) == {"late.mk", "pre.mk"},
+                  "D1 under .RECIPEPREFIX a tab-led include, and one led by the prefix, are fingerprinted"))
+    ev = repo("evalinc", "$(eval include x.mk)\nall: ;\n", x__mk="X=1\n")
+    ld = repo("loaded", "-load ./plug.so\nall: ;\n")
+    before = store_bytes()
+    e_code, _ = captured(cmd_ratify, ev, True)
+    l_code, l_text = captured(cmd_ratify, ld, True)
+    cases.append((e_code == 1 and l_code == 1 and "load" in l_text and ratification(ev)[0] == ratification(ld)[0] == "dynamic"
+                  and store_bytes() == before,
+                  "D10 $(eval include ...) and -load cannot be fingerprinted: ratify --yes names them and records nothing"))
     nested = repo("nested", "include a.mk\n", a__mk="include b.mk\n", b__mk="B = 1\n")
     first = fingerprint(nested)["sha256"]
     (nested / "b.mk").write_text("B = 2\n", encoding="utf-8")
