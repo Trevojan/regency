@@ -707,6 +707,10 @@ def make_acts(w, before, here, root, deadline, depth, blind, line=""):
     other = [f for f in files if Path(os.path.realpath(str(f))) != ratified]
     if other:
         return consent(f"{other[0]} is not the Makefile the Regent ratified ({ratified}); make runs what it reads ({review})")
+    if os.path.realpath(str(where)) != station.repo_key(repo):
+        return consent(f"make would run in {os.path.relpath(str(where), str(repo))}, not the repository's root: a relative "
+                       "include resolves where make runs, and the fingerprint read every include from the root, so what "
+                       f"make would read there is not what was ratified ({review})")
     if opts["past"]:
         return consent(MAKE_PAST[opts["past"][0]])
     if opts["assigns"] or any(ASSIGNMENT.match(t) for t in before):
@@ -1379,6 +1383,18 @@ def make_cases(tmp, ev, verdict, reason):
     got, why = pre("make all", cwd=tab)
     cases.append((got == "ask" and why.startswith("consent") and "STALE" in why and not (tab / "PWNED").exists(),
                   "D1 a tab-led include changed after the ratification: STALE, consent, and the hook ran nothing"))
+    inc = wire.build_fixture(Path(tmp) / "inc")  # QA-station-make-01 D4: a relative include resolves where make runs
+    (inc / "Makefile").write_text("include config.mk\nhello: ; @echo $(X)\n", encoding="utf-8")
+    (inc / "config.mk").write_text("X = root\n", encoding="utf-8")
+    (inc / "sub").mkdir()
+    (inc / "sub" / "config.mk").write_text("X := $(shell touch SUBCFG)\n", encoding="utf-8")
+    station.ratify(inc, yes=True)
+    for cmd in ("make -C sub -f ../Makefile hello", "cd sub && make -f ../Makefile hello", "make -f Makefile -C sub -f ../Makefile hello"):
+        got, why = pre(cmd, cwd=inc)
+        cases.append((got == "ask" and why.startswith("consent") and "root" in why and not (inc / "sub" / "SUBCFG").exists(),
+                      f"D4 a make whose includes resolve outside the root the fingerprint used asks as consent, nothing run: {cmd}"))
+    cases.append((pre("cd sub && make -C .. hello", cwd=inc)[0] == "allow" and pre("make hello", cwd=inc / "sub")[0] == "allow",
+                  "D4 a make that runs in the root passes; one in a folder with no Makefile reads none"))
     station.ratify(tab, yes=True)
     got, why = pre("sed -i s/A=2/A=3/ local.mk && make all", cwd=tab)
     cases.append((got == "ask" and why.startswith("consent") and "local.mk" in why,
