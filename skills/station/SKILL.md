@@ -164,19 +164,23 @@ overwrites. The written file is unratified: the Regent reviews it and ratifies i
   `restore`, `reset`, `stash`, `pull`, `merge`, `rebase`, `am`, `apply`, `cherry-pick` and `revert`; `patch`, `tar`
   extracting, `unzip`, `rsync`, `cp -r`, `find -exec` or `-delete`). So does a make on a line that exports a variable
   (`export`, `declare -x`, `typeset -x`, `set -a`, `set -o allexport`), as a variable set before it does.
-- A ratified Makefile: the hook runs `make -n -B -k -w -f <file> <targets>` in the cleaned environment above (plus
-  `LC_ALL=C`) inside the line's 3 seconds, and reads each printed line as if typed in the folder it runs in (a sub-make's
-  folder too). A recipe's `delete`, `discard`, `history` or `layout` act asks and an ordinary grant covers it; a cloud
-  write, an install and a write to a grant store keep their own verdicts. A reading that runs out of time asks and says
-  so. `make -n` still runs `+` lines, lines holding `$(MAKE)` and `$(shell …)`: that is why the hook calls it only on a
-  ratified Makefile, whose review names each of them.
+- A ratified Makefile: the hook runs `make -n -B -k -f <file> MAKE=<a no-op> <targets>` in the cleaned environment
+  above (plus `LC_ALL=C`) inside the line's 3 seconds, and reads every printed line as if typed in the folder make runs
+  in, make's own messages too (they name nothing a shell runs, and nothing a recipe prints moves where lines are read).
+  `MAKE` stands for a no-op, so the hook's reading starts no sub-make: a `$(MAKE)` line is read as the `make` it types,
+  through this same door, where it would run, and a sub-make on a Makefile nobody ratified asks as `consent`. A
+  recipe's `delete`, `discard`, `history` or `layout` act asks and an ordinary grant covers it; a cloud write, an
+  install and a write to a grant store keep their own verdicts. A reading that runs out of time asks and says so.
+  `make -n` still runs `+` lines and `$(shell …)`: that is why the hook calls it only on a ratified Makefile, whose
+  review names each of them.
 - When the same target asks a second time in a session, the ask carries the Judge's proposal for the grant that would
   cover it, as an ask for a typed act does (the first ask says it will); the Regent records it with a `grant:` line or
   the Judge's pop-up, or says No. The grant kinds stay as they are.
 
 Limits of the reading, stated: `-B` reads every recipe of the chain, up to date or not (more asks, never fewer); a
 variable the agent's shell exported in an earlier command, or that a file read by `source` or `.` exports, is not seen; with `.ONESHELL`, a recipe line holding a `cd` asks
-instead of being read.
+instead of being read; a `+` line or a `$(shell …)` that calls make by name, not through `$(MAKE)`, still starts it while
+the hook reads, as the review shows.
 
 **regency's own Makefile** (repository root, never shipped): `PYTHON ?= python`; `gate`, whose prerequisites are CI's
 checks (`build-check`, `conventions`, `doctor`); and `resume`, the return inputs of conventions §10 in order. It is
