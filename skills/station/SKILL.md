@@ -146,8 +146,9 @@ overwrites. The written file is unratified: the Regent reviews it and ratifies i
 
 **`line`.** Names the runner: `make <version> · ratified|STALE|unratified · gate -> n check(s)`.
 
-**Targets and the Judge.** `hook-hazard.py` reads every agent `make` and `gmake` (after `sudo`, `env`, a `cd`, with
-`-C`, `-f`, `--directory`, `--file` and targets):
+**Targets and the Judge.** `hook-hazard.py` reads every agent `make` and `gmake` (after `sudo`, `env`, a `cd`, inside
+`sh -c` or `bash -c` however short its text, with `-C`, `-f`, `--directory`, `--file` and targets; under `find -exec` or
+`xargs` it asks as `consent`, since what it runs with is no script's to know):
 
 - No Makefile to read (none in its folder and no `-f`; `--version`, `--help`): it passes, as before.
 - A Makefile unratified or STALE, or a file that is not the one ratified: it asks as `consent`, which no grant covers,
