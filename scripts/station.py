@@ -213,10 +213,14 @@ RECIPE_PREFIX = re.compile(r"^\s*(?:override\s+)?\.RECIPEPREFIX\s*(?::{1,3}|\+)?
 EVAL_INCLUDE = re.compile(r"[$][({]eval\b.*(?<![\w-])(?:-?include|sinclude)\b")
 EVAL_OPEN = re.compile(r"[$]([({])eval\s")
 FILE_READ = re.compile(r"[$][({]file\s+<")
+CALL_OPEN = re.compile(r"[$][({]call\s+")
+CALL_DYNAMIC = ("eval", "file")  # make's call runs the built-in function it names: on text no fingerprint holds (W8)
+CALL_RUNS = ("shell", "guile")   # or one that runs a command while make parses
 LITERAL_ASSIGN = re.compile(r"^\s*(?:(?:override|export|private)\s+)*[^\s$:#=()]+\s*(?::{1,3}=|[?+!]?=)(.*)$", re.S)
 LOAD = re.compile(r"^\s*(?:override\s+)?-?load(?:\s|$)")
 RUNS_ON_READ = (("$(shell", "runs a command while make parses"), ("${shell", "runs a command while make parses"),
-                ("!=", "a shell assignment: runs while make parses"), ("$(file", "writes or reads a file while make parses"),
+                ("!=", "a shell assignment: runs while make parses, and its output is expanded as make text wherever "
+                       "the variable is used (what the command reads is not fingerprinted)"), ("$(file", "writes or reads a file while make parses"),
                 ("${file", "writes or reads a file while make parses"), ("$(eval", "builds Makefile text while make parses"),
                 ("${eval", "builds Makefile text while make parses"), ("$(guile", "runs Guile while make parses"),
                 ("$(MAKE)", "a recursive make: runs even under -n, -p or -q"),
@@ -298,6 +302,20 @@ def eval_texts(body):
     return out
 
 
+def call_names(body):
+    """The first argument of every $(call ...) or ${call ...} on a line, read to its comma or closing bracket: the name of
+    the variable, or of the built-in function, make's call runs (QA-station-make-03 W8)."""
+    out = []
+    for m in CALL_OPEN.finditer(body):
+        depth, i = 0, m.end()
+        while i < len(body) and not (depth == 0 and body[i] in ",)}"):
+            depth += body[i] in "({"
+            depth -= body[i] in ")}"
+            i += 1
+        out.append(body[m.end():i].strip())
+    return out
+
+
 def literal_assignment(text):
     """Whether an eval's text is a literal assignment (QA-station-make-02 N4): a name written out, an assignment
     operator, and a value that references nothing but $(shell ...) (its output never holds a newline) and $$."""
@@ -323,7 +341,8 @@ def includes_of(text, prefixes=None):
     .RECIPEPREFIX character (prefixes: those set so far, this text's added), is read too: outside a rule make reads it
     as a directive, and fingerprinting one file too many is the safe side (QA-station-make-01 D1). An include built by
     $(eval ...) and a load directive are dynamic: no fingerprint holds them (D10); so are an $(eval ...) that is not a
-    literal assignment and any $(file <...) (QA-station-make-02 N4)."""
+    literal assignment and any $(file <...) (QA-station-make-02 N4), and a $(call ...) of eval, file or a name not
+    written out (QA-station-make-03 W8)."""
     names, dynamic = [], []
     prefixes = prefixes if prefixes is not None else set()
     lines = logical_lines(text)
@@ -342,6 +361,10 @@ def includes_of(text, prefixes=None):
         if any(not literal_assignment(t) for t in eval_texts(body)):
             dynamic.append(f"line {n}: {line.strip()[:120]} (an $(eval ...) that is not a literal assignment builds "
                            "Makefile text no fingerprint holds)")
+            continue
+        if any("$" in c or c in CALL_DYNAMIC for c in call_names(body)):
+            dynamic.append(f"line {n}: {line.strip()[:120]} (a $(call ...) of eval, file or a name not written out runs "
+                           "that function on text no fingerprint holds)")
             continue
         if LOAD.match(body):
             dynamic.append(f"line {n}: {line.strip()[:120]} (load: native code make runs while it reads)")
@@ -439,7 +462,9 @@ def flagged_lines(repo, fp):
                 out.append((name, n, "a + recipe: runs even under -n, -p or -q", line.strip()[:120]))
                 continue
             why = "load: native code make runs while it reads" if LOAD.match(body) else \
-                next((w for mark, w in RUNS_ON_READ if mark in body), None)
+                next((w for mark, w in RUNS_ON_READ if mark in body), None) or \
+                ("a $(call ...) of shell or guile: runs a command while make parses"
+                 if any(c in CALL_RUNS for c in call_names(body)) else None)
             if why:
                 out.append((name, n, why, line.strip()[:120]))
     return out
@@ -1309,6 +1334,23 @@ def make_cases(tmp):
                               "$(file >out.txt,hi)\nall: ;\n", "all: ; $(eval override Y = a$$b)\n")):
         lit = repo(f"evallit{i}", text)
         cases.append((ratification(lit)[0] == "unratified", f"N4 an eval of a literal assignment stays ratifiable: {text!r}"))
+    # QA-station-make-03 W8: make's call runs a built-in function of the name it is given
+    for i, text in enumerate(("$(call eval,include x.mk)\nall: ;\n", "E := eval\n$(call $(E),include x.mk)\nall: ;\n",
+                              "${call eval,include x.mk}\nall: ;\n", "all: ; @echo $(call  file,<x.mk)\n",
+                              "KW := include\nall: ; $(call eval,$(KW) x.mk)\n", "$(call eval,X := 1)\nall: ;\n")):
+        d8 = repo(f"calldyn{i}", text, x__mk="X := $(shell touch EVRAN)\n")
+        before = store_bytes()
+        code, out = captured(cmd_ratify, d8, True)
+        cases.append((code == 1 and ratification(d8)[0] == "dynamic" and "call" in out and store_bytes() == before,
+                      f"W8 a $(call) of eval, file or a name not written out cannot be ratified: {' | '.join(text.splitlines())!r}"))
+    for i, text in enumerate(("T = $(1)-x\nall: ; @echo $(call T,a)\n", "T = $(1)\nall: ; @echo ${call T , a}\n")):
+        lit = repo(f"calllit{i}", text)
+        cases.append((ratification(lit)[0] == "unratified", f"W8 a $(call) of a name written out stays ratifiable: {text!r}"))
+    rv = repo("bang", "V != cat VERSION\nW = $(call shell,touch CALLRAN)\nall: ; @echo $(V)\n", VERSION="1.0\n")
+    code, out = captured(cmd_ratify, rv, False)
+    cases.append((code == 0 and "expanded as make text" in out and "VERSION" not in fingerprint(rv)["includes"]
+                  and any("call" in ln and "RUNS" in ln for ln in out.splitlines()) and not (rv / "CALLRAN").exists(),
+                  "W8 the review says a != output is expanded as make text, and names a $(call shell,...) line"))
     nested = repo("nested", "include a.mk\n", a__mk="include b.mk\n", b__mk="B = 1\n")
     first = fingerprint(nested)["sha256"]
     (nested / "b.mk").write_text("B = 2\n", encoding="utf-8")
