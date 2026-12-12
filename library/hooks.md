@@ -126,7 +126,9 @@ read as the act itself. `hook-journal.py` reads git verbs the same way.
 **Reading `make`.** A Makefile is code, so `make` is read only as the Regent ratified it (`station.json`, read through
 `station.ratification`): on a Makefile unratified or STALE it asks as consent, and on a ratified one the hook runs
 `make -n -B -k` with `MAKE` standing for a no-op, in station.py's cleaned environment, inside the line's deadline, and
-reads every printed line in the folder make runs in, a `$(MAKE)` line as the `make` it types. A make under `find -exec`
+reads every printed line in the folder make runs in, a `$(MAKE)` line as the `make` it types; make runs such a line
+whole even under `-n`, so on a Makefile with a `$(MAKE)` line beside another command it calls no `make -n` and asks as
+consent. A make under `find -exec`
 (directly, after `env`, or in a shell's `-c` text, a `--` skipped) or `xargs` asks as consent whatever its words, and
 the find's own acts are still read. Beside a make, every other command on the line, an `eval`'s text read as the line it
 joins into, must be a known reader, a writer of only the files it names (none of them fingerprinted), a make or a `cd`;
