@@ -103,8 +103,10 @@ recipe lines marked `+` or holding `$(MAKE)` run even under `-n`, `-p` or `-q`. 
 Makefile before any make call that reads it: SHA-256 over its bytes and over every file an `include`, `-include` or
 `sinclude` line names literally, followed into those files. A line led by a tab or by the `.RECIPEPREFIX` character
 counts too: outside a rule make reads it as a directive, and one file fingerprinted too many is the safe side. An
-include whose name holds `$`, a glob or `~`, an `$(eval …)` whose text names an include, and a `load` or `-load` (native
-code make loads while it reads) cannot be fingerprinted: the Makefile cannot be ratified and reads `FAIL makefile`.
+include whose name holds `$`, a glob or `~`; an `$(eval …)` whose text is not a literal assignment (a variable's name
+written out, an assignment operator, and a value that references nothing but `$(shell …)` and `$$`), since what it builds
+no fingerprint holds; any `$(file <…)`, which reads text make may then evaluate; and a `load` or `-load` (native code
+make loads while it reads) cannot be fingerprinted: the Makefile cannot be ratified and reads `FAIL makefile`.
 
 - The record lives outside the repository, beside the Judge's: `~/.claude/regency/station.json`, one entry per
   repository's absolute path: `{file, sha256, includes, by, on}`. A fresh machine or a cloud session has no entry, so
@@ -127,7 +129,7 @@ code make loads while it reads) cannot be fingerprinted: the Makefile cannot be 
 | Item | OK | WARN | FAIL |
 |---|---|---|---|
 | `make` | GNU make on PATH, its version | — | — |
-| `makefile` | found, every include literal | — | a dynamic include, or a `load` |
+| `makefile` | found, every include literal | — | a dynamic include, an `$(eval` or `$(file <` it cannot hold, or a `load` |
 | `ratified` | fingerprint equals the record | — | unratified or STALE: the Regent ratifies |
 | `make-gate` | a `gate` target with prerequisites | no `gate` target | — |
 
@@ -149,8 +151,8 @@ overwrites. The written file is unratified: the Regent reviews it and ratifies i
 **Targets and the Judge.** `hook-hazard.py` reads every agent `make` and `gmake` (after `sudo`, `env`, a `cd`, inside
 `sh -c` or `bash -c` however short its text and after a `--`, with `-C`, `-f`, `--directory`, `--file` and targets;
 under `find -exec`, directly or after `env`, `sudo` or a shell's `-c`, or under `xargs`, it asks as `consent`, `--version`
-included, since what it runs with is no script's to know, and the find's own
-`-delete` or other `-exec` is still read as it would be without the make):
+included, since what it runs with is no script's to know, and the find's own `-delete` or other `-exec` is still read as
+it would be without the make):
 
 - No Makefile to read (none in its folder and no `-f`; `--version`, `--help`; never under `find -exec`): it passes, as
   before.

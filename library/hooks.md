@@ -126,11 +126,12 @@ read as the act itself. `hook-journal.py` reads git verbs the same way.
 **Reading `make`.** A Makefile is code, so `make` is read only as the Regent ratified it (`station.json`, read through
 `station.ratification`): on a Makefile unratified or STALE it asks as consent, and on a ratified one the hook runs
 `make -n -B -k` with `MAKE` standing for a no-op, in station.py's cleaned environment, inside the line's deadline, and
-reads every printed line in the folder make runs in, a `$(MAKE)` line as the `make` it types; a make under `find -exec`
-(directly, after `env`, or in a shell's `-c` text, a `--` skipped) or `xargs` asks as consent whatever its words, and the find's own acts are still read; beside a make, every other
-command on the line, an `eval`'s text read as the line it joins into, must be a known reader, a writer of only the files it names (none of them fingerprinted), a make or
-a `cd`, and anything else asks as consent, since the hook fingerprints before the line runs; a target that asks a
-second time in a session carries the Judge's proposal (session state `make`). Which words
+reads every printed line in the folder make runs in, a `$(MAKE)` line as the `make` it types. A make under `find -exec`
+(directly, after `env`, or in a shell's `-c` text, a `--` skipped) or `xargs` asks as consent whatever its words, and
+the find's own acts are still read. Beside a make, every other command on the line, an `eval`'s text read as the line it
+joins into, must be a known reader, a writer of only the files it names (none of them fingerprinted), a make or a `cd`;
+anything else asks as consent, since the hook fingerprints before the line runs. A target that asks a second time in a
+session carries the Judge's proposal (session state `make`). Which words
 make it ask, and the limits, are in `skills/station/SKILL.md`, "Make".
 
 Commands are tokenised by `guard-push.py`'s quote-aware splitter: text inside a commit message or an
@@ -343,7 +344,8 @@ Every message of the Regent opens a pass. The hook:
    changed grant store when the message opens with a ratify verb (conventions §9), naming the rows it
    ratified, any `push` row first; a message that opens with `ratify makefile` records the Makefile fingerprint of
    the event's repository instead (`station.ratify`), naming the file, its includes, the fingerprint's first 12
-   characters and how many lines run while make reads it; a dynamic include is never ratified;
+   characters and how many lines run while make reads it; a dynamic include, an `$(eval` whose text is not a
+   literal assignment, a `$(file <` or a `load` is never ratified;
 3. otherwise, for a message of 80 characters or fewer that opens with a verb, adds one line:
    `Regent verb 'prossiga' = work the whole queue -> /regency:proceed (conventions §9)`.
 
