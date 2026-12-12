@@ -1053,6 +1053,37 @@ def awk_reads(args):
     return program is not None and not AWK_RUNS.search(program) and not any("$" in f for f in [program, *files])
 
 
+DECLARES = {"declare", "typeset", "local", "readonly"}  # the shell's builtins that assign the names they are given
+
+
+def assigned(words_):
+    """The names these words assign (NAME=value), as the shell's grammar or a declare reads them."""
+    return [t.split("=", 1)[0] for t in words_ if ASSIGNMENT.match(t)]
+
+
+def printf_var(args):
+    """The name printf -v assigns, as a list: [] when it assigns none."""
+    for i, a in enumerate(args):
+        if a == "-v" and i + 1 < len(args):
+            return [args[i + 1]]
+        if a.startswith("-v") and len(a) > 2:
+            return [a[2:]]
+        if a == "--" or not a.startswith("-"):
+            break
+    return []
+
+
+def reaches_make(var):
+    """Whether assigning this variable on the line reaches make and its recipes without an export: PATH, which every
+    shell exports, or a variable the environment already exports (QA-station-make-03 W6)."""
+    return var == "PATH" or var in os.environ
+
+
+def reaches(var, shown):
+    return f"'{shown}' sets {var}, which the environment exports, so it reaches make and every recipe after it as an " \
+           "export would, as a variable set before make does: the hook does not run the line to see"
+
+
 def line_changes(line, fingerprinted):
     """Why a line could change a fingerprinted file, or export what make reads, around its make; None when it cannot
     (QA-station-make-01 D2, D3; QA-station-make-02 N1). The hook fingerprints the Makefile before the line runs, so
@@ -1061,7 +1092,8 @@ def line_changes(line, fingerprinted):
     the files it names (NAMED_WRITERS) when none of them is fingerprinted, a make or a cd; anything else asks. A
     redirect into a fingerprinted file, or into a word holding $, asks; so does an export. A file named GNUmakefile,
     makefile or Makefile is protected as a fingerprinted one is: make would read a new one in place of the one ratified
-    (QA-station-make-03 W1). Read on the safe side: by
+    (QA-station-make-03 W1). An assignment to PATH or to a variable the environment exports asks as an export does,
+    and a reader or writer with a variable set before it asks (W6). Read on the safe side: by
     name only, wherever it lands, and anywhere on the line (a loop runs a later command before the next make)."""
     names = {os.path.basename(f) for f in fingerprinted} | set(station.MAKEFILE_NAMES)  # make reads a new one first (W1)
     folders = {part for f in fingerprinted for part in Path(f).parts[:-1] if part not in ("", ".", "..", "/")}
@@ -1082,12 +1114,26 @@ def line_changes(line, fingerprinted):
             if target and not target.startswith("&") and ("$" in target or hits(target)):
                 return f"the line writes {hits(target) or text_of(target)} before or while make reads it, and the hook fingerprinted " \
                        "the Makefile before the line ran: what make would read is not what was ratified"
+        if w is not None and not w:  # a line of assignments only: they stay set for the make after it (W6)
+            var = next((v for v in assigned(seg) if reaches_make(v)), None)
+            if var:
+                return reaches(var, text_of(" ".join(seg))[:60])
         if not w:
             continue
         cmd, args = name(w[0]).lower(), w[1:]
         shown = text_of(" ".join(w))[:60]
         if cmd in MAKES or cmd in CD_COMMANDS or (cmd.isdigit() and not args):  # a lone digit: what is left of 2>&1
             continue
+        if cmd in DECLARES and any(re.fullmatch(r"-\w*n\w*", a) for a in args):
+            return f"'{shown}' makes a name reference, which may point at PATH or a variable the environment exports: " \
+                   "an assignment through it reaches make as an export would"
+        var = next((v for v in (assigned(args) if cmd in DECLARES else printf_var(args) if cmd == "printf" else [])
+                    if reaches_make(v)), None)
+        if var:
+            return reaches(var, shown)
+        if any(ASSIGNMENT.match(t) for t in seg[:len(seg) - len(w)]):
+            return f"'{shown}' runs with a variable set before it, which can make a reader or a writer run a program " \
+                   "(PATH, GIT_EXTERNAL_DIFF, LESSOPEN): what it does before make reads is not what its words say"
         if (cmd == "export" and any(not a.startswith("-") for a in args)) or cmd == "setenv" \
                 or (cmd in ("declare", "typeset", "local") and any(re.fullmatch(r"-\w*x\w*", a) for a in args)) \
                 or (cmd == "set" and (any(re.fullmatch(r"-\w*a\w*", a) for a in args) or "allexport" in args)):
@@ -1943,6 +1989,20 @@ def qa3_cases(tmp, pre):
          "W5 a backup option on cp, mv, install or ln asks as consent: the backup's name is not on the line", "backup")
     passes(("cp other.mk out.mk && make hello", "mv -f a.txt b.txt && make hello", "install -m 644 a.txt out/ && make hello"),
            "W5 a writer with no backup option, naming no protected file, still passes")
+    asks(("PATH=$PWD/bin2:$PATH; make hello", "PATH=/x\nmake hello", "declare PATH=/x:$PATH; make hello",
+          "typeset PATH=/x; make hello", "local PATH=/x; make hello", "readonly PATH=/x; make hello",
+          "printf -v PATH '%s' /x; make hello", "printf -vPATH /x; make hello", "eval 'PATH=/x'; make hello",
+          "bash -c 'PATH=/x; make hello'", "HOME=/tmp/x; git status; make hello", "declare -n R=W6X; R=/x; make hello"),
+         "W6 PATH, or a variable the environment exports, assigned on a make's line asks as consent, as an export does",
+         "reaches make")
+    asks(("PATH=/x cat config.mk && make hello", "GIT_EXTERNAL_DIFF='sh fix.sh' git diff && make hello",
+          "LESSOPEN='|sh fix.sh %s' less config.mk && make hello", "env RIPGREP_CONFIG_PATH=x rg A && make hello",
+          "PATH=/x mkdir out && make hello"),
+         "W6 a reader or writer with a variable set before it asks as consent: the variable can make it run a program",
+         "variable set before it")
+    passes(("W6X=1; make hello", "declare W6X=1; make hello", "printf -v W6X %s 1; make hello",
+            "printf '%s' PATH; make hello", "echo $PATH; make hello"),
+           "W6 a variable the environment does not export, set on the line, still passes")
     return cases
 
 
