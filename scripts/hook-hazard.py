@@ -796,6 +796,7 @@ FIND_WRITES = {"-exec", "-execdir", "-ok", "-okdir", "-delete", "-fprint", "-fpr
 SED_READING = set("nErsuz")  # sed's own options that only read; e takes the script
 SED_LONG = {"--quiet", "--silent", "--regexp-extended", "--posix", "--debug", "--null-data", "--separate", "--unbuffered",
             "--sandbox", "--expression"}
+RG_RUNS = ("--pre", "--hostname-bin")  # rg's options that run a program (QA-station-make-03 W4)
 SED_PLAIN = set("=dDgGhHnNpPxzF")  # sed commands that take nothing
 SED_NUMBER = set("lLqQ")          # and those that take an optional number
 SED_LABEL = set("btTv:")          # and those that take a label (or a version) up to a ';' or a newline
@@ -1085,7 +1086,7 @@ def line_changes(line, fingerprinted):
                 or (cmd == "set" and (any(re.fullmatch(r"-\w*a\w*", a) for a in args) or "allexport" in args)):
             return f"'{shown}' exports a variable make reads, as a variable set before it would: the hook " \
                    "does not run the line to see"
-        if (cmd in LINE_READERS and not (cmd == "rg" and any(a.startswith("--pre") for a in args))) \
+        if (cmd in LINE_READERS and not (cmd == "rg" and any(a.startswith(RG_RUNS) or "$" in a for a in args))) \
                 or (cmd == "find" and not any(a in FIND_WRITES or "$" in a for a in args)) \
                 or (cmd == "git" and git_reads(args) and not any("$" in a for a in args)) \
                 or (cmd == "sed" and sed_reads(args, names)) or (cmd in ("awk", "gawk", "mawk", "nawk") and awk_reads(args)):
@@ -1918,6 +1919,11 @@ def qa3_cases(tmp, pre):
             "git -C . status && make hello", "git commit -qm x && make hello", "git add config.mk && make hello",
             "git diff --no-ext-diff && make hello", "git grep -n A -- config.mk && make hello"),
            "W3 git's reading verbs stay readers, pending the Regent's answer")
+    asks(("rg --hostname-bin=./fix2.sh --hyperlink-format=default --color=always A config.mk && make hello",
+          "rg --hostname-bin ./fix2.sh --hyperlink-format=default A config.mk && make hello",
+          "rg --pre=./fix2.sh A config.mk && make hello", "R=--pre=./fix2.sh; rg $R A config.mk && make hello"),
+         "W4 rg with --hostname-bin or --pre, or a word a variable gives it, asks as consent", "fingerprinted")
+    passes(("rg -n A config.mk && make hello", "rg -z '$x' config.mk && make hello"), "W4 a plain rg stays a reader")
     return cases
 
 
