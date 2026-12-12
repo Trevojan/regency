@@ -58,9 +58,9 @@ stops one set on evading them with the Regent's credentials (the Regent, 2026-11
 `guard-push.py` reads the command's text before it runs and answers at once: denied, unless a `push` grant of the Regent's
 names the branch (`library/judge.md` §2). A grant never covers deleting it, `--all`, `--mirror` or a `+` refspec, and a
 failed lookup reads as no grant. Flags and branches are read as git reads them: a unique prefix (`--del`), a short cluster
-(`-fd`), `heads/main`; `--no-verify` asks. 110-case table. It fires when Claude Code's `if: git *` matches, which
-`cd x && git push` and `bash -c "git push"` did in a live session, and it reads text, so a chain that changes branch first,
-an alias, a line continuation, braces or a substitution go past it.
+(`-fd`), `heads/main`; `--no-verify` asks. 124-case table, one case of which reads it against a real bash. It fires when
+Claude Code's `if: git *` matches, which `cd x && git push` and `bash -c "git push"` did in a live session, and it reads
+text, so a chain that changes branch first, an alias, braces or what a substitution prints go past it.
 
 `hook-refs.py` stands behind it, on git's own `pre-push` event, which is told the refs being sent once all of that is
 resolved. It lives in the repository, nothing machine-wide (the Regent, 2026-11-06): `SessionStart` writes
@@ -107,6 +107,12 @@ out heredoc bodies that are only data before splitting. A body stays when a shel
 `cat <<EOF | sh`); a quoted delimiter (`<<'EOF'`) otherwise makes it data; an unquoted one keeps only its
 `$( )` and backtick substitutions, which a shell would run. Text written about a delete or a push is never
 read as the act itself. `hook-journal.py` reads git verbs the same way.
+`guard_push.segments` then reads quotes as bash reads them (segments-comments, QA-station-make-04 P4): a `#` that
+starts a word outside quotes is a comment to the end of its line, whose quotes open nothing; a backslash outside single
+quotes makes the next character text, and before a newline joins the lines; a `$( )` or a backtick pair inside `"..."`
+is read as commands too. When it cannot be sure where a quote closes, it reads more, never less: a quote still open at
+the end has the text after it read as commands as well, so the line asks rather than hides one. Its self-test checks
+it against a real bash on fuzzed lines: every command bash ran must stand at the head of a segment.
 
 ### Hazardous shell — `hook-hazard.py`
 
