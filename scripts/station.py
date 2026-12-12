@@ -211,6 +211,9 @@ INCLUDE = re.compile(r"^\s*(?:override\s+)?(-include|sinclude|include)(?:\s+(.*)
 DYNAMIC = re.compile(r"[$*?\[~]")
 RECIPE_PREFIX = re.compile(r"^\s*(?:override\s+)?\.RECIPEPREFIX\s*(?::{1,3}|\+)?=\s*(\S)")
 EVAL_INCLUDE = re.compile(r"[$][({]eval\b.*(?<![\w-])(?:-?include|sinclude)\b")
+EVAL_OPEN = re.compile(r"[$]([({])eval\s")
+FILE_READ = re.compile(r"[$][({]file\s+<")
+LITERAL_ASSIGN = re.compile(r"^\s*(?:(?:override|export|private)\s+)*[^\s$:#=()]+\s*(?::{1,3}=|[?+!]?=)(.*)$", re.S)
 LOAD = re.compile(r"^\s*(?:override\s+)?-?load(?:\s|$)")
 RUNS_ON_READ = (("$(shell", "runs a command while make parses"), ("${shell", "runs a command while make parses"),
                 ("!=", "a shell assignment: runs while make parses"), ("$(file", "writes or reads a file while make parses"),
@@ -282,11 +285,45 @@ def logical_lines(text):
     return out
 
 
+def eval_texts(body):
+    """The text of every $(eval ...) or ${eval ...} on a line, read to its matching bracket."""
+    out = []
+    for m in EVAL_OPEN.finditer(body):
+        close, depth, i = ")" if m.group(1) == "(" else "}", 1, m.end()
+        while i < len(body) and depth:
+            depth += body[i] in "({"
+            depth -= body[i] in ")}"
+            i += 1
+        out.append(body[m.end():i - 1 if not depth else i])
+    return out
+
+
+def literal_assignment(text):
+    """Whether an eval's text is a literal assignment (QA-station-make-02 N4): a name written out, an assignment
+    operator, and a value that references nothing but $(shell ...) (its output never holds a newline) and $$."""
+    m = LITERAL_ASSIGN.match(text)
+    if not m:
+        return False
+    value = m.group(1).replace("$$", "")
+    while True:
+        start = re.search(r"[$][({]shell\s", value)
+        if not start:
+            break
+        depth, i = 1, start.end()
+        while i < len(value) and depth:
+            depth += value[i] in "({"
+            depth -= value[i] in ")}"
+            i += 1
+        value = value[:start.start()] + value[i:]
+    return "$" not in value
+
+
 def includes_of(text, prefixes=None):
     """([literal names], [dynamic lines]) of the include directives make may read. A line led by a tab, or by a
     .RECIPEPREFIX character (prefixes: those set so far, this text's added), is read too: outside a rule make reads it
     as a directive, and fingerprinting one file too many is the safe side (QA-station-make-01 D1). An include built by
-    $(eval ...) and a load directive are dynamic: no fingerprint holds them (D10)."""
+    $(eval ...) and a load directive are dynamic: no fingerprint holds them (D10); so are an $(eval ...) that is not a
+    literal assignment and any $(file <...) (QA-station-make-02 N4)."""
     names, dynamic = [], []
     prefixes = prefixes if prefixes is not None else set()
     lines = logical_lines(text)
@@ -298,6 +335,13 @@ def includes_of(text, prefixes=None):
             body = led[1:]
         if EVAL_INCLUDE.search(body):
             dynamic.append(f"line {n}: {line.strip()[:120]} (an include built by $(eval ...))")
+            continue
+        if FILE_READ.search(body):
+            dynamic.append(f"line {n}: {line.strip()[:120]} ($(file <...) reads text make may evaluate)")
+            continue
+        if any(not literal_assignment(t) for t in eval_texts(body)):
+            dynamic.append(f"line {n}: {line.strip()[:120]} (an $(eval ...) that is not a literal assignment builds "
+                           "Makefile text no fingerprint holds)")
             continue
         if LOAD.match(body):
             dynamic.append(f"line {n}: {line.strip()[:120]} (load: native code make runs while it reads)")
@@ -1251,6 +1295,20 @@ def make_cases(tmp):
     cases.append((e_code == 1 and l_code == 1 and "load" in l_text and ratification(ev)[0] == ratification(ld)[0] == "dynamic"
                   and store_bytes() == before,
                   "D10 $(eval include ...) and -load cannot be fingerprinted: ratify --yes names them and records nothing"))
+    # QA-station-make-02 N4: an $(eval ...) whose text is not a literal assignment, and any $(file <...), are dynamic
+    for i, text in enumerate(("KW := include\n$(eval $(KW) x.mk)\nall: ;\n", "$(eval $(file <x.mk))\nall: ;\n",
+                              "$(eval load ./plug.so)\nall: ;\n", "X := $(file <x.mk)\nall: ;\n", "X := ${file < x.mk}\nall: ;\n",
+                              "define T\nall: ; @echo $(1)\nendef\n$(eval $(call T,hi))\n", "all:\n\t$(eval Y := $(X))\n",
+                              "$(eval $(NAME) := 1)\nall: ;\n", "all: ; $(foreach p,a b,$(eval $(p) := 1))\n")):
+        d4 = repo(f"evaldyn{i}", text, x__mk="X := $(shell touch EVRAN)\n")
+        before = store_bytes()
+        code, out = captured(cmd_ratify, d4, True)
+        cases.append((code == 1 and ratification(d4)[0] == "dynamic" and store_bytes() == before,
+                      f"N4 an eval that is not a literal assignment, or a $(file <...), cannot be ratified: {' | '.join(text.splitlines())!r}"))
+    for i, text in enumerate(("$(eval X := 1)\nall: ;\n", "all:\n\t$(eval V := $(shell git describe))\n",
+                              "$(file >out.txt,hi)\nall: ;\n", "all: ; $(eval override Y = a$$b)\n")):
+        lit = repo(f"evallit{i}", text)
+        cases.append((ratification(lit)[0] == "unratified", f"N4 an eval of a literal assignment stays ratifiable: {text!r}"))
     nested = repo("nested", "include a.mk\n", a__mk="include b.mk\n", b__mk="B = 1\n")
     first = fingerprint(nested)["sha256"]
     (nested / "b.mk").write_text("B = 2\n", encoding="utf-8")
