@@ -874,12 +874,29 @@ def line_segments(line, depth=0):
                 yield from line_segments(literal_dollars(text_of(t)), depth + 1)
 
 
+GIT_RUNS_GLOBAL = ("-c", "--config-env", "--exec-path")  # git's global options that name a program for it to run (W3)
+GIT_RUNS_LONG = ("--open-files-in-pager", "--ext-diff")   # and its verbs' options that run one, read as git reads a prefix
+
+
 def git_reads(args):
-    """git with a verb that reads or records (GIT_READS), its global options skipped, writing no --output."""
+    """git with a verb that reads or records (GIT_READS), its global options skipped, and no option that names a program
+    to run or a file to write: a global -c, --config-env or --exec-path; -O or --open-files-in-pager; --ext-diff;
+    --output (QA-station-make-03 W3). What the repository's own configuration makes these verbs run is a stated limit."""
     j = 0
     while j < len(args) and args[j].startswith("-"):
+        if args[j].startswith(GIT_RUNS_GLOBAL):
+            return False
         j += 2 if args[j] in guard_push.GIT_VALUE_OPTS else 1
-    return j < len(args) and args[j] in GIT_READS and not any(a.startswith("--output") for a in args)
+    if j >= len(args) or args[j] not in GIT_READS:
+        return False
+    for a in args[j + 1:]:
+        if a == "--":
+            break
+        opt = a.split("=", 1)[0]
+        if opt.startswith("--output") or (len(opt) >= 3 and any(o.startswith(opt) for o in GIT_RUNS_LONG)) \
+                or (a[:1] == "-" and a[1:2] != "-" and "O" in a):
+            return False
+    return True
 
 
 def sed_acts(script):
@@ -1889,6 +1906,18 @@ def qa3_cases(tmp, pre):
             "sed ':a;N;$!ba;s/\\n/ /g' config.mk && make hello",
             "echo '$HOME' && sed -n 1p config.mk && make hello", "sed -n '/^A/r other.txt' config.mk && make hello"),
            "W2 a sed script or awk program that only reads still passes, a $ in single quotes or after a backslash being text")
+    asks(("git -c core.fsmonitor='sh fix.sh' status && make hello", "git grep -O'sh fix.sh' A && make hello",
+          "git grep --open-files-in-pager='sh fix.sh' A && make hello", "git grep --open-files='sh fix.sh' A && make hello",
+          "git grep -nO'sh fix.sh' A && make hello", "git -c diff.external='sh fix.sh' diff -- config.mk && make hello",
+          "git -c diff.x.textconv='sh fix.sh; cat' diff config.mk && make hello",
+          "git -c filter.f.clean='sh fix.sh' add config.mk && make hello", "git log --ext-diff -p -1 && make hello",
+          "git diff --ext HEAD && make hello", "git --config-env=core.fsmonitor=FM status && make hello",
+          "git --exec-path=. status && make hello", "git -C . -c core.hooksPath=h commit -qm x && make hello"),
+         "W3 git with an option that names a program to run asks as consent", "fingerprinted")
+    passes(("git status && make hello", "git diff -- config.mk && make hello", "git log -1 --oneline && make hello",
+            "git -C . status && make hello", "git commit -qm x && make hello", "git add config.mk && make hello",
+            "git diff --no-ext-diff && make hello", "git grep -n A -- config.mk && make hello"),
+           "W3 git's reading verbs stay readers, pending the Regent's answer")
     return cases
 
 
