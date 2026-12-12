@@ -148,9 +148,11 @@ overwrites. The written file is unratified: the Regent reviews it and ratifies i
 
 **Targets and the Judge.** `hook-hazard.py` reads every agent `make` and `gmake` (after `sudo`, `env`, a `cd`, inside
 `sh -c` or `bash -c` however short its text, with `-C`, `-f`, `--directory`, `--file` and targets; under `find -exec` or
-`xargs` it asks as `consent`, since what it runs with is no script's to know):
+`xargs` it asks as `consent`, `--version` included, since what it runs with is no script's to know, and the find's own
+`-delete` or other `-exec` is still read as it would be without the make):
 
-- No Makefile to read (none in its folder and no `-f`; `--version`, `--help`): it passes, as before.
+- No Makefile to read (none in its folder and no `-f`; `--version`, `--help`; never under `find -exec`): it passes, as
+  before.
 - A Makefile unratified or STALE, or a file that is not the one ratified: it asks as `consent`, which no grant covers,
   naming `station.py ratify`; `make -n` too, since make runs `$(shell …)` while it parses. So does a make that runs
   anywhere but the repository's root (`-C`, a `cd`, `-f ../Makefile` from a subfolder): a relative include resolves
