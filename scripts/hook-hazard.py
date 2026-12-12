@@ -796,10 +796,48 @@ FIND_WRITES = {"-exec", "-execdir", "-ok", "-okdir", "-delete", "-fprint", "-fpr
 SED_READING = set("nErsuz")  # sed's own options that only read; e takes the script
 SED_LONG = {"--quiet", "--silent", "--regexp-extended", "--posix", "--debug", "--null-data", "--separate", "--unbuffered",
             "--sandbox", "--expression"}
-SED_RUNS = re.compile(r"(?:^|[;{}/|,#!\d\s])[gpIiMm0-9]*[ewW](?=\s|$|;|})")  # sed's w, W and e: they write or run
+SED_PLAIN = set("=dDgGhHnNpPxzF")  # sed commands that take nothing
+SED_NUMBER = set("lLqQ")          # and those that take an optional number
+SED_LABEL = set("btTv:")          # and those that take a label (or a version) up to a ';' or a newline
+SED_REST = set("aicrR")           # and those whose text, or the file they read, runs to the end of the line
+LITERAL = "\x01"                  # a $ the shell does not expand (in single quotes, after a backslash): text (W2)
 AWK_RUNS = re.compile(r"[>|`]|\bsystem\b|@load")  # awk's ways to write a file or run a command
 SHELL_TEXT = re.compile(r"-[A-Za-z]*c[A-Za-z]*|/c|-command", re.I)  # bash -c, sh -lc, cmd /c, pwsh -Command
 REDIRECT = re.compile(r"(?:^|[^<>])>[>|]?(.*)$")
+
+
+def literal_dollars(text):
+    """The text with every $ the shell would not expand (inside single quotes, or after a backslash) made LITERAL, so a
+    $ left in a word is one the shell expands (QA-station-make-03 W2). Read as bash reads quotes, on the safe side: a
+    $ in a $'...' string, and one this reader does not follow, stays a $ and asks."""
+    out, i, n, quote = [], 0, len(text), None
+    while i < n:
+        c = text[i]
+        if quote == "'":
+            quote = None if c == "'" else quote
+            out.append(LITERAL if c == "$" else c)
+        elif c == "\\" and i + 1 < n:  # outside single quotes a backslash makes the next character text
+            out += [c, LITERAL if text[i + 1] == "$" and quote != "$'" else text[i + 1]]
+            i += 1
+        elif quote:  # in "..." or $'...', which a backslash above does not close
+            quote = None if c == quote[-1] else quote
+            out.append(c)
+        elif c == "#" and (not out or out[-1][-1:] in " \t\n;&|("):
+            end = text.find("\n", i)
+            end = n if end < 0 else end
+            out.append(text[i:end])  # a comment: its quotes open nothing
+            i = end
+            continue
+        else:
+            quote = ("$'" if out and out[-1] == "$" else c) if c in "'\"" else None
+            out.append(c)
+        i += 1
+    return "".join(out)
+
+
+def text_of(word):
+    """A word as the line wrote it, its LITERAL marks read back as $."""
+    return word.replace(LITERAL, "$")
 
 
 def shell_text(w):
@@ -820,19 +858,20 @@ def shell_text(w):
 
 def line_segments(line, depth=0):
     """Every segment of a line, the text a shell in it runs included: (its tokens, the words it runs), the words None
-    for a shell whose command text is read in its place."""
+    for a shell whose command text is read in its place. The line comes marked by literal_dollars; a nested line is
+    marked again from its own quotes, since that shell or eval reads them again."""
     for seg in guard_push.segments(line):
         w = words(seg)
         w = words(w[1:]) if w and name(w[0]) in ("sudo", "doas") else w
         shell = depth < 3 and any(name(t) in SHELLS for t in seg[:1] + w[:1])
         if depth < 3 and w and any(name(t) == "eval" for t in seg[:len(seg) - len(w)]):
             yield seg, None  # eval joins its words and runs them as a line: read that line in its place (N7)
-            yield from line_segments(" ".join(w), depth + 1)
+            yield from line_segments(literal_dollars(text_of(" ".join(w))), depth + 1)
             continue
         yield seg, (None if shell and w and shell_text(w) is not None else w)
         if shell:
             for t in shell_texts(w):
-                yield from line_segments(t, depth + 1)
+                yield from line_segments(literal_dollars(text_of(t)), depth + 1)
 
 
 def git_reads(args):
@@ -843,9 +882,102 @@ def git_reads(args):
     return j < len(args) and args[j] in GIT_READS and not any(a.startswith("--output") for a in args)
 
 
+def sed_acts(script):
+    """Whether a sed script writes or runs (a w, W or e command after any address, a w or e flag on an s in any
+    delimiter), or is one sed would not read: read command by command as GNU sed reads it (QA-station-make-03 W2)."""
+    s, n = script, len(script)
+
+    def blank(i):
+        while i < n and s[i] in " \t":
+            i += 1
+        return i
+
+    def digits(i):
+        while i < n and s[i].isdigit():
+            i += 1
+        return i
+
+    def closed(i, d):  # past the delimiter d that closes a regex or a replacement, or None
+        while i < n and s[i] != d:
+            i += 2 if s[i] == "\\" else 1
+        return i + 1 if i < n else None
+
+    def address(i):  # past one address, i itself when there is none, or None
+        if i < n and s[i].isdigit():
+            i = digits(i)
+            return digits(i + 1) if i < n and s[i] == "~" else i
+        if i < n and s[i] == "$":
+            return i + 1
+        if i < n and s[i] in "/\\":
+            if s[i] == "\\" and (i + 1 >= n or s[i + 1] == "\n"):
+                return None
+            i = closed(i + 2, s[i + 1]) if s[i] == "\\" else closed(i + 1, "/")
+            while i is not None and i < n and s[i] in "IM":
+                i += 1
+        return i
+
+    i = 0
+    while True:
+        while i < n and s[i] in " \t\n;":
+            i += 1
+        if i >= n:
+            return False
+        if s[i] == "#":
+            j = s.find("\n", i)
+            i = n if j < 0 else j
+            continue
+        j = address(i)
+        if j is None:
+            return True
+        if j != i:
+            j = blank(j)
+            if j < n and s[j] == ",":
+                j = blank(j + 1)
+                k = digits(j + 1) if j < n and s[j] in "+~" else address(j)
+                if k is None or k == j:
+                    return True
+                j = k
+        i = blank(j)
+        while i < n and s[i] == "!":
+            i = blank(i + 1)
+        if i >= n:
+            return True  # an address with no command
+        c, i = s[i], i + 1
+        if c in "ewW":
+            return True
+        if c in "{}" or c in SED_PLAIN:
+            pass
+        elif c in SED_NUMBER:
+            i = digits(blank(i))
+        elif c in SED_LABEL:
+            while i < n and s[i] not in ";\n":
+                i += 1
+        elif c in SED_REST:
+            while i < n and s[i] != "\n":
+                i += 2 if s[i] == "\\" else 1
+        elif c in "sy":
+            if i >= n or s[i] in "\n\\":
+                return True
+            d = s[i]
+            i = closed(i + 1, d)
+            i = closed(i, d) if i is not None else None
+            if i is None:
+                return True
+            while c == "s" and i < n and (s[i] in "gpiImM" or s[i].isdigit()):
+                i += 1
+            if c == "s" and i < n and s[i] in "ewW":
+                return True
+        else:
+            return True  # a command sed does not have
+        i = blank(i)
+        if i < n and s[i] not in ";\n}#":
+            return True
+
+
 def sed_reads(args, names):
-    """sed with only its reading options and scripts that name no fingerprinted file and write or run nothing."""
-    scripts, files, given, i = [], [], False, 0
+    """sed with only its reading options and scripts that name no protected file, hold no $ the shell expands, and
+    write or run nothing as sed reads them (sed_acts; under --sandbox sed refuses to)."""
+    scripts, files, given, sandbox, i = [], [], False, False, 0
     while i < len(args):
         a, i = args[i], i + 1
         if a == "--":
@@ -855,6 +987,7 @@ def sed_reads(args, names):
             opt, glued, value = a.partition("=")
             if opt not in SED_LONG:
                 return False
+            sandbox = sandbox or opt == "--sandbox"
             if opt == "--expression":
                 given = True
                 scripts.append(value if glued else (args[i] if i < len(args) else ""))
@@ -873,11 +1006,15 @@ def sed_reads(args, names):
         files.append(a)
     if not given and files:
         scripts.append(files.pop(0))
-    return not any(SED_RUNS.search(t) or any(n in t for n in names) for t in scripts) and not any("$" in f for f in files)
+    if any("$" in t for t in scripts + files):
+        return False  # a variable may hold any option or script (W2)
+    scripts = [text_of(t) for t in scripts]
+    return not any(n in t for t in scripts for n in names) and (sandbox or not sed_acts("\n".join(scripts)))
 
 
 def awk_reads(args):
-    """awk with only -F and -v and a program that writes and runs nothing."""
+    """awk with only -F and -v and a program that writes and runs nothing, the program and files holding no $ the shell
+    expands (a variable may hold any option or program: W2)."""
     program, files, i = None, [], 0
     while i < len(args):
         a, i = args[i], i + 1
@@ -893,7 +1030,7 @@ def awk_reads(args):
             program = a
         else:
             files.append(a)
-    return program is not None and not AWK_RUNS.search(program) and not any("$" in f for f in files)
+    return program is not None and not AWK_RUNS.search(program) and not any("$" in f for f in [program, *files])
 
 
 def line_changes(line, fingerprinted):
@@ -910,20 +1047,20 @@ def line_changes(line, fingerprinted):
     folders = {part for f in fingerprinted for part in Path(f).parts[:-1] if part not in ("", ".", "..", "/")}
 
     def hits(word):
-        base = os.path.basename(word.split("=", 1)[-1].rstrip("/\\"))
+        base = os.path.basename(text_of(word).split("=", 1)[-1].rstrip("/\\"))
         return next((n for n in sorted(names | folders) if base and fnmatch.fnmatchcase(n, base)), None)
 
-    for seg, w in line_segments(line):
+    for seg, w in line_segments(literal_dollars(line)):
         for i, tok in enumerate(seg):
             m = REDIRECT.search(tok)
             target = (m.group(1) or (seg[i + 1] if i + 1 < len(seg) else "")) if m else ""
             if target and not target.startswith("&") and ("$" in target or hits(target)):
-                return f"the line writes {hits(target) or target} before or while make reads it, and the hook fingerprinted " \
+                return f"the line writes {hits(target) or text_of(target)} before or while make reads it, and the hook fingerprinted " \
                        "the Makefile before the line ran: what make would read is not what was ratified"
         if not w:
             continue
         cmd, args = name(w[0]).lower(), w[1:]
-        shown = " ".join(w)[:60]
+        shown = text_of(" ".join(w))[:60]
         if cmd in MAKES or cmd in CD_COMMANDS or (cmd.isdigit() and not args):  # a lone digit: what is left of 2>&1
             continue
         if (cmd == "export" and any(not a.startswith("-") for a in args)) or cmd == "setenv" \
@@ -1730,6 +1867,28 @@ def qa3_cases(tmp, pre):
           "ln -s evil.mk GNUmakefile && make hello", "cat evil.mk > makefile && make hello", "cat evil.mk > makefile\nmake hello",
           "tee GNUmakefile < evil.mk; make hello"),
          "W1 a writer or redirect naming a file make reads in place of the ratified one asks as consent", "akefile")
+    asks(("echo x | sed 's:x:sh fix.sh:e' && make hello", "echo x | sed 's_x_sh fix.sh_e' && make hello",
+          "sed '$e sh fix.sh' config.mk && make hello", "sed -n 's:e:e:w GNUmakefile' evil.mk && make hello",
+          "sed -n 's_e_e_w out.mk' evil.mk && make hello", "echo x | sed 'sxaxbxe' && make hello",
+          "echo x | sed '0~1e sh fix.sh' && make hello", "sed -n '/a/,/b/ w out.txt' config.mk && make hello",
+          "sed -n '\\%a%e sh fix.sh' config.mk && make hello", "sed -n '1!{p;W out.txt' config.mk && make hello",
+          "sed -e 'p' -e '$ e sh fix.sh' config.mk && make hello", "sed -n 's/a/b/2gw out.txt' config.mk && make hello",
+          "sed 'k' config.mk && make hello", "sed 's/a/b' config.mk && make hello",
+          "O=-i; sed $O 's/@echo hi/rm -rf keep/' Makefile && make hello", "S='1e sh fix.sh'; sed \"$S\" config.mk && make hello",
+          "S='s/e/e/w out.mk'; sed -n \"$S\" evil.mk && make hello", "sed -n \"${S}p\" config.mk && make hello",
+          "P='BEGIN{system(\"sh fix.sh\")}'; awk \"$P\" && make hello", "P='BEGIN{system(\"sh fix.sh\")}'; mawk \"$P\" && make hello",
+          "A=-f; awk $A fix.awk && make hello", "bash -c 'sed \"$S\" config.mk' && make hello",
+          "eval 'sed $S config.mk' && make hello", "eval \"sed '\\$e sh fix.sh' config.mk\" && make hello"),
+         "W2 a sed script that writes or runs in any spelling, or a sed or awk script given by a variable, asks as consent",
+         "fingerprinted")
+    passes(("sed -nE '$p' config.mk && make hello", "awk '{print $1}' config.mk && make hello",
+            "sed -n '$!p' config.mk && make hello", "sed --sandbox -n 'p' config.mk && make hello",
+            "sed --sandbox 's/a/b/e' config.mk && make hello", "echo x | sed '1i the cat w e' && make hello",
+            "sed -n '/we/p;s/a/e/gp' config.mk && make hello", "sed 's/x/the cat/' config.mk && make hello",
+            "sed -e '1{' -e 'p' -e '}' config.mk && make hello", "sed -n 'y/abc/xyz/;l 20;q' config.mk && make hello",
+            "sed ':a;N;$!ba;s/\\n/ /g' config.mk && make hello",
+            "echo '$HOME' && sed -n 1p config.mk && make hello", "sed -n '/^A/r other.txt' config.mk && make hello"),
+           "W2 a sed script or awk program that only reads still passes, a $ in single quotes or after a backslash being text")
     return cases
 
 
