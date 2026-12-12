@@ -820,6 +820,10 @@ def line_segments(line, depth=0):
         w = words(seg)
         w = words(w[1:]) if w and name(w[0]) in ("sudo", "doas") else w
         shell = depth < 3 and any(name(t) in SHELLS for t in seg[:1] + w[:1])
+        if depth < 3 and w and any(name(t) == "eval" for t in seg[:len(seg) - len(w)]):
+            yield seg, None  # eval joins its words and runs them as a line: read that line in its place (N7)
+            yield from line_segments(" ".join(w), depth + 1)
+            continue
         yield seg, (None if shell and w and shell_text(w) is not None else w)
         if shell:
             for t in shell_texts(w):
@@ -1516,6 +1520,11 @@ def make_cases(tmp, ev, verdict, reason):
         got, why = pre(cmd, sid="mk1")
         cases.append((got == "ask" and why.startswith("consent") and "export" in why,
                       f"D3 a variable exported on the line asks as a variable set before make does: {cmd}"))
+    for cmd in ("eval 'export DIR=keep'; make clean", "eval \"declare -x DIR=keep\"; make clean", "eval 'set -a; DIR=keep'; make clean",
+                "builtin eval 'typeset -x DIR=keep' && make clean", "eval export DIR=keep; make clean", "eval 'eval \"export DIR=keep\"'; make clean"):
+        got, why = pre(cmd, sid="mk1")  # mk1 holds delete build/**, which covers no consent
+        cases.append((got == "ask" and why.startswith("consent") and "exports a variable" in why,
+                      f"N7 an eval whose text exports asks as an export does, under a delete build/** grant: {cmd}"))
     for cmd in ("cat Makefile && make hello", "grep hello Makefile; make hello", "sed -n 1p Makefile && make hello",
                 "echo done > log.txt && make hello", "git status && make hello", "mkdir -p out && make hello",
                 "make hello 2>&1 | tee build.log", "DIR=keep; make hello", "ls *.mk && make hello"):
