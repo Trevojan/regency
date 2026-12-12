@@ -127,7 +127,7 @@ read as the act itself. `hook-journal.py` reads git verbs the same way.
 `station.ratification`): on a Makefile unratified or STALE it asks as consent, and on a ratified one the hook runs
 `make -n -B -k` with `MAKE` standing for a no-op, in station.py's cleaned environment, inside the line's deadline, and
 reads every printed line in the folder make runs in, a `$(MAKE)` line as the `make` it types; a make under `find -exec`
-or `xargs` asks as consent whatever its words, and the find's own acts are still read; beside a make, every other
+(directly, after `env`, or in a shell's `-c` text, a `--` skipped) or `xargs` asks as consent whatever its words, and the find's own acts are still read; beside a make, every other
 command on the line must be a known reader, a writer of only the files it names (none of them fingerprinted), a make or
 a `cd`, and anything else asks as consent, since the hook fingerprints before the line runs; a target that asks a
 second time in a session carries the Judge's proposal (session state `make`). Which words

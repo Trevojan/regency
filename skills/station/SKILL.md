@@ -147,8 +147,9 @@ overwrites. The written file is unratified: the Regent reviews it and ratifies i
 **`line`.** Names the runner: `make <version> · ratified|STALE|unratified · gate -> n check(s)`.
 
 **Targets and the Judge.** `hook-hazard.py` reads every agent `make` and `gmake` (after `sudo`, `env`, a `cd`, inside
-`sh -c` or `bash -c` however short its text, with `-C`, `-f`, `--directory`, `--file` and targets; under `find -exec` or
-`xargs` it asks as `consent`, `--version` included, since what it runs with is no script's to know, and the find's own
+`sh -c` or `bash -c` however short its text and after a `--`, with `-C`, `-f`, `--directory`, `--file` and targets;
+under `find -exec`, directly or after `env`, `sudo` or a shell's `-c`, or under `xargs`, it asks as `consent`, `--version`
+included, since what it runs with is no script's to know, and the find's own
 `-delete` or other `-exec` is still read as it would be without the make):
 
 - No Makefile to read (none in its folder and no `-f`; `--version`, `--help`; never under `find -exec`): it passes, as
