@@ -163,7 +163,8 @@ included, since what it runs with is no script's to know, and the find's own
   or a make that is not the GNU make on `PATH`. Under `sudo` it also asks as `install`.
 - The hook fingerprints the Makefile before the line runs, so a make whose line could first change a fingerprinted file
   (the Makefile or an include) asks as `consent` too. That is read by rule, not by a list of writers: beside the make,
-  every other command on the line, at any depth of `sh -c`, must be one of these, and anything else asks.
+  every other command on the line, at any depth of `sh -c` or `eval` (whose words are read as the line they join
+  into), must be one of these, and anything else asks.
   - A known reader: `cat`, `less`, `head`, `tail`, `grep`, `rg` without `--pre`, `ls`, `wc`, `diff`, `cmp`, `stat`, the
     checksums, `echo`, `printf`, `test`, `[`, `true`, `pwd`, `cut`, `tr`, `jq` and the like; the shell's own grammar
     and settings (`if`, `for`, `fi`, `done`, `exit`, `set` without `-a`); `find` with no action that runs or writes
@@ -182,7 +183,8 @@ included, since what it runs with is no script's to know, and the find's own
   `./configure`, `cmake`, `source`, `curl`), a git verb that rewrites the work tree (`checkout`, `pull`, `stash`, ...),
   an archive (`tar`, `unzip`, `cpio`) or a recursive copy asks; so does a redirect into a fingerprinted file, or into a
   word holding `$`; and so does a make on a line that exports a variable (`export`, `declare -x`, `typeset -x`, `set
-  -a`, `set -o allexport`), as a variable set before it does. A reader may name a fingerprinted file; a writer may not.
+  -a`, `set -o allexport`, an `eval` whose text does any of these included), as a variable set before it does. A
+  reader may name a fingerprinted file; a writer may not.
 - A ratified Makefile: the hook runs `make -n -B -k -f <file> MAKE=<a no-op> <targets>` in the cleaned environment
   above (plus `LC_ALL=C`) inside the line's 3 seconds, and reads every printed line as if typed in the folder make runs
   in, make's own messages too (they name nothing a shell runs, and nothing a recipe prints moves where lines are read).
