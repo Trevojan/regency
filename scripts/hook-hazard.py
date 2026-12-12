@@ -776,8 +776,9 @@ def make_acts(w, before, here, root, deadline, depth, blind, line=""):
     tails = make_line_tails(ratified.parent, fp)
     if tails:
         file, n, text = tails[0]
-        return consent(f"{file}:{n} holds $(MAKE) beside another command ('{text[:60]}'): make runs such a line whole even "
-                       f"under -n, so the hook does not read this Makefile with make -n ({review})")
+        return consent(f"{file}:{n} holds $(MAKE) beside another command, a substitution or a make reference, or in a "
+                       f".ONESHELL recipe with another line ('{text[:60]}'): make runs such a line whole even under -n, so "
+                       f"the hook does not read this Makefile with make -n ({review})")
     try:
         return recipe_acts(make, ratified, Path(where), opts["targets"], shown, root, deadline, depth)
     except OutOfTime:
@@ -1167,14 +1168,56 @@ MAKE_REF = re.compile(r"[$][({]MAKE[)}]")
 MAKE_LINE_SAFE = {"true", ":", "for", "done", "fi", "esac", "[", "[[", "test", "exit"}  # the shell's grammar beside $(MAKE)
 
 
+def make_refs(recipe):
+    """Whether a recipe line holds, besides its $(MAKE), what make or the shell expands before the line's make runs: a
+    backtick, a $$( or a make reference other than an automatic variable ($@, $<, ...), quoted or not (W7)."""
+    if "`" in recipe:
+        return True
+    i = 0
+    while i < len(recipe) - 1:
+        if recipe[i] == "$":
+            after = recipe[i + 1]
+            if after == "$" and recipe[i + 2:i + 3] == "(":
+                return True  # the shell's own $( ... ), which runs before the make
+            if after not in "$@<^+*?|%":
+                return True  # $(X), ${X}, $X: make puts its value in the line, and it may hold a substitution
+            i += 1
+        i += 1
+    return False
+
+
+def oneshell_tails(texts, prefixes):
+    """[(file, line number, text)] of every recipe that, under .ONESHELL, holds $(MAKE) and any other line: make runs the
+    whole recipe as one line, so make -n would run all of it (QA-station-make-03 W7)."""
+    out = []
+    for file, text in texts:
+        group = []
+        for n, line in [*station.logical_lines(text), (0, "x")]:
+            if line[:1] in prefixes:
+                group.append((n, line[1:]))
+                continue
+            if not line.strip() or line.lstrip().startswith("#"):
+                continue  # a blank line or a comment does not end a recipe
+            made = [(k, ln) for k, ln in group if MAKE_REF.search(ln)]
+            if len(group) > 1 and made:
+                out.append((file, made[0][0], " | ".join(ln.strip() for _, ln in group)))
+            m = station.TARGET.match(line)
+            group = [(n, m.group(2).split(";", 1)[1])] if m and ";" in m.group(2) else []
+    return out
+
+
 def make_line_tails(folder, fp):
     """[(file, line number, text)] of every recipe line in the ratified Makefile and its includes that holds $(MAKE)
-    beside a redirect or a command other than a make, a cd or the shell's grammar (QA-station-make-02 N5). make runs a
-    line holding $(MAKE) whole even under -n, with only the $(MAKE) word made a no-op here, so reading such a line
-    would run the rest of it: the hook asks instead of calling make -n on that Makefile."""
+    beside a redirect or a command other than a make, a cd or the shell's grammar (QA-station-make-02 N5), or beside a
+    substitution or a make reference (make_refs); and under .ONESHELL every recipe holding $(MAKE) and another line
+    (QA-station-make-03 W7). make runs a line holding $(MAKE) whole even under -n, with only the $(MAKE) word made a
+    no-op here, so reading such a line would run the rest of it: the hook asks instead of calling make -n on that
+    Makefile."""
     out, texts = [], [(f, station.read(folder, f) or "") for f in [fp["file"], *fp["includes"]]]
     prefixes = {"\t"} | {m.group(1) for _, t in texts for _, ln in station.logical_lines(t)
                          for m in [station.RECIPE_PREFIX.match(ln)] if m}
+    if any(ONESHELL.search(t) for _, t in texts):
+        out += oneshell_tails(texts, prefixes)
     for file, text in texts:
         for n, line in station.logical_lines(text):
             if not MAKE_REF.search(line):
@@ -1187,6 +1230,9 @@ def make_line_tails(folder, fp):
                     continue  # no recipe: make sets no recursive flag on it
                 recipe = m.group(2).split(";", 1)[1]
             typed = MAKE_REF.sub("make", recipe.lstrip(" \t@+-"))
+            if make_refs(typed):
+                out.append((file, n, line.strip()))
+                continue
             for seg in guard_push.segments(guard_push.data_only(typed)):
                 w = words(seg)
                 cmd = name(w[0]) if w else ""
@@ -2003,6 +2049,35 @@ def qa3_cases(tmp, pre):
     passes(("W6X=1; make hello", "declare W6X=1; make hello", "printf -v W6X %s 1; make hello",
             "printf '%s' PATH; make hello", "echo $PATH; make hello"),
            "W6 a variable the environment does not export, set on the line, still passes")
+    for i, text in enumerate((".ONESHELL:\nhello: ; @echo hi\nsub:\n\t$(MAKE) -C lib all\n\trm -rf keep\n",
+                              "include one.mk\nhello: ; @echo hi\nsub:\n\t@$(MAKE) -C lib all\n\t@echo done\n",
+                              "hello: ; @echo hi\nsub: ; [ -n \"$$(rm -rf keep)\" ] || $(MAKE) -C lib all\n",
+                              "hello: ; @echo hi\nsub: ; [ -n \"`rm -rf keep`\" ] || $(MAKE) -C lib all\n",
+                              "X = $$(rm -rf keep)\nhello: ; @echo hi\nsub: ; [ -n \"$(X)\" ] || $(MAKE) -C lib all\n",
+                              "X = $$(rm -rf keep)\nhello: ; @echo hi\nsub: ; [ -n \"$X\" ] || $(MAKE) -C lib all\n")):
+        o = wire.build_fixture(Path(tmp) / f"w7-{i}")
+        (o / "keep").mkdir()
+        (o / "lib").mkdir()
+        (o / "lib" / "Makefile").write_text("all: ; @echo lib\n", encoding="utf-8")
+        (o / "one.mk").write_text(".ONESHELL:\n", encoding="utf-8")
+        (o / "Makefile").write_text(text, encoding="utf-8")
+        station.ratify(o, yes=True)
+        for cmd in ("make sub", "make hello"):
+            got, why = pre(cmd, sid="w7", cwd=o)
+            cases.append((got == "ask" and why.startswith("consent") and "$(MAKE)" in why and (o / "keep").is_dir(),
+                          f"W7 a $(MAKE) recipe make -n would run with another line (.ONESHELL) or a substitution or make "
+                          f"reference, quoted or not, is not read with make -n: consent, keep/ stands ({why[9:60]}): "
+                          f"{cmd} on {text.splitlines()[-1]!r}"))
+    for i, text in enumerate((".ONESHELL:\nhello: ; @echo hi\nsolo:\n\t$(MAKE) hello\n",
+                              "hello: ; @echo hi\nagain-%: ; $(MAKE) $*\n")):
+        o = wire.build_fixture(Path(tmp) / f"w7ok-{i}")
+        (o / "lib").mkdir()
+        (o / "Makefile").write_text(text, encoding="utf-8")
+        station.ratify(o, yes=True)
+        cmd = ("make solo", "make again-hello")[i]
+        got, why = pre(cmd, sid="w7", cwd=o)
+        cases.append((got == "allow", f"W7 a $(MAKE) line alone in its .ONESHELL recipe, or beside an automatic variable, is "
+                                      f"still read with make -n ({why[:60]}): {cmd} on {text.splitlines()[-1]!r}"))
     return cases
 
 
