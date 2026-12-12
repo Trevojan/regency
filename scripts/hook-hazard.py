@@ -584,10 +584,11 @@ def acts(command, cwd, depth=0, root=None, deadline=None, physical=False, makes=
         before = seg[:len(seg) - len(w)]
         blind = SUBSTITUTION.search(text) or any(name(t) == "xargs" or t.split("=")[0] in ("-C", "--chdir") for t in before)
         run = words(w[1:]) if w and name(w[0]) in ("sudo", "doas") else w
-        ran_by = next((i for i, a in enumerate(run) if a in FIND_EXEC), None) if run and name(run[0]) == "find" else None
-        if ran_by is not None and run[ran_by + 1:] and name(run[ran_by + 1]) in MAKES:  # once per file found (D7)
-            out += make_acts(run[ran_by + 1:], before, here, root, deadline, depth, True, line) if makes else []
-            continue
+        if makes and run and name(run[0]) == "find":  # once per file found (D7): consent, whatever its words (N2)
+            out += [("consent", f"{' '.join(c)[:60]} under find -exec: it runs once per file found, with what no script "
+                                "can know, so no Makefile can be checked (skills/station/SKILL.md, Make)", None)
+                    for c in find_execs(run) if runs_make(c)][:1]
+            # and on: the find's own -delete, or another -exec, is read below as it would be without the make
         if run and name(run[0]) in MAKES:
             if run is not w:  # sudo make: installing as root still asks, never granted, whatever the recipes hold
                 out.append(("install", f"{name(w[0])} {name(run[0])}", None))
@@ -676,6 +677,27 @@ def make_args(args):
             out["past"] += [letter] if letter in MAKE_PAST else []
             out["info"] = out["info"] or letter in "vh"
     return out
+
+
+def find_execs(run):
+    """The commands a find runs: the words after each -exec, -execdir, -ok or -okdir, up to its ';' or '+'."""
+    out = []
+    for i, a in enumerate(run):
+        if a in FIND_EXEC:
+            cmd = []
+            for t in run[i + 1:]:
+                if t in (";", "\\;", "+", "\\"):
+                    break
+                cmd.append(t)
+            out.append(cmd)
+    return out
+
+
+def runs_make(tokens):
+    """Whether these words run a make."""
+    w = words(tokens)
+    w = words(w[1:]) if w and name(w[0]) in ("sudo", "doas") else w
+    return bool(w) and name(w[0]) in MAKES
 
 
 def make_acts(w, before, here, root, deadline, depth, blind, line=""):
@@ -1312,6 +1334,14 @@ def make_cases(tmp, ev, verdict, reason):
     for cmd in ("bash -c make", "sh -c make", "bash -lc 'make'", "find . -exec make clean \\;", "find . -name x -execdir gmake {} +"):
         got, why = pre(cmd, sid="mk0")
         cases.append((got == "ask" and why.startswith("consent"), f"D7 a make in a one-word sh -c, or under find -exec, is read: {cmd}"))
+    for cmd in ("find build -delete -exec make --version \\;", "find build -delete -exec make --help \\;",
+                "find . -exec make --version \\;"):
+        got, why = pre(cmd, sid="mk0")  # mk0 holds delete **, which covers the find's -delete and no consent
+        cases.append((got == "ask" and why.startswith("consent: 'make") and "\\" not in why[:40],
+                      f"N2 a make under find -exec asks as consent, --version included ({why[:60]}): {cmd}"))
+        got, why = pre(cmd, sid="mk9")  # no grant: the find's own -delete is still classified, and asks first
+        cases.append((got == "ask" and ("find -delete" in why if "-delete" in cmd else why.startswith("consent")),
+                      f"N2 under find, the find's own -delete is still read when a make follows -exec ({why[:60]}): {cmd}"))
     for cmd in ("make --version", "make -v", "make -C src all", "make -f absent.mk x", "echo make clean", "command -v make",
                 "bash -c ls", "find . -exec cat {} \\;"):
         cases.append((pre(cmd)[0] == "allow", f"a make that reads no Makefile passes as before: {cmd}"))
