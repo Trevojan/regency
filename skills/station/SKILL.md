@@ -169,21 +169,21 @@ it would be without the make):
   ratified. Below, a *protected file* is a fingerprinted file or a file of one of those three names. That is read by
   rule, not by a list of writers: beside the make, every other command on the line, at any depth of `sh -c` or `eval`
   (whose words are read as the line they join into), must be one of these, and anything else asks.
-  - A known reader: `cat`, `less`, `head`, `tail`, `grep`, `rg` without `--pre`, `ls`, `wc`, `diff`, `cmp`, `stat`, the
-    checksums, `echo`, `printf`, `test`, `[`, `true`, `pwd`, `cut`, `tr`, `jq` and the like; the shell's own grammar
-    and settings (`if`, `for`, `fi`, `done`, `exit`, `set` without `-a`); `find` with no action that runs or writes
-    (`-exec`, `-ok`, `-delete`, `-fprint`, `-fls`); git with a verb that reads or records (`status`, `diff`, `log`,
-    `show`, `blame`, `ls-files`, `grep`, `add`, `commit`) and no option that names a program for it to run or a file
-    to write: no global `-c`, `--config-env` or `--exec-path`, no `-O` or `--open-files-in-pager`, no `--ext-diff`,
-    no `--output`; `sed` with only its reading options (`-n`,
-    `-E`, `-r`, `-s`, `-u`, `-z`, `-e`, `--sandbox`; so no `-i` in any cluster and no `--in-place`) and a script that
-    names no protected file and, read command by command as sed reads it, writes or runs nothing: no `w`, `W` or `e`
-    command after any address (a number, `first~step`, `$`, a regex in any delimiter) and no `w` or `e` flag on an `s`
-    in any delimiter, a script sed would not read asking too (under `--sandbox` sed refuses them, so it stays a
-    reader); `awk` with only `-F` and `-v` and a program with no `>`, `|`, `system` or `@load`. A `find` or `git` word,
-    or a `sed` or `awk` option, script, program or file, holding a `$` the shell expands asks: it may be any of these.
-    Here and below a `$` inside single quotes or after a backslash is text, not a variable: `sed -n '$p'` and `awk
-    '{print $1}'` read, `sed "$S"` and `awk $P` ask.
+  - A known reader: `cat`, `less`, `head`, `tail`, `grep`, `rg` without `--pre` or `--hostname-bin`, `ls`, `wc`, `diff`,
+    `cmp`, `stat`, the checksums, `echo`, `printf`, `test`, `[`, `true`, `pwd`, `cut`, `tr`, `jq` and the like; the
+    shell's own grammar and settings (`if`, `for`, `fi`, `done`, `exit`, `set` without `-a`); `find` with no action that
+    runs or writes (`-exec`, `-ok`, `-delete`, `-fprint`, `-fls`); git with a verb that reads or records (`status`,
+    `diff`, `log`, `show`, `blame`, `ls-files`, `grep`, `add`, `commit`) and no option that names a program for it to
+    run or a file to write: no global `-c`, `--config-env` or `--exec-path`, no `-O` or `--open-files-in-pager`, no
+    `--ext-diff`, no `--output`; `sed` with only its reading options (`-n`, `-E`, `-r`, `-s`, `-u`, `-z`, `-e`,
+    `--sandbox`; so no `-i` in any cluster and no `--in-place`) and a script that names no protected file and, read
+    command by command as sed reads it, writes or runs nothing: no `w`, `W` or `e` command after any address (a number,
+    `first~step`, `$`, a regex in any delimiter) and no `w` or `e` flag on an `s` in any delimiter, a script sed would
+    not read asking too (under `--sandbox` sed refuses them, so it stays a reader); `awk` with only `-F` and `-v` and a
+    program with no `>`, `|`, `system` or `@load`. A `find`, `git` or `rg` word, or a `sed` or `awk` option, script,
+    program or file, holding a `$` the shell expands asks: it may be any of these. Here and below a `$` inside single
+    quotes or after a backslash is text, not a variable: `sed -n '$p'` and `awk '{print $1}'` read, `sed "$S"` and `awk
+    $P` ask.
   - A writer of only the files it names (`mkdir`, `touch`, `tee`, `cp` without `-r`, `mv`, `ln`, `install`, `rm`,
     `rmdir`), when no word names a protected file or a folder on a fingerprinted file's path, no glob matches one, no
     word holds `$`, and no `xargs` hands it words.
