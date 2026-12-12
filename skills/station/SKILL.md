@@ -173,7 +173,9 @@ it would be without the make):
     checksums, `echo`, `printf`, `test`, `[`, `true`, `pwd`, `cut`, `tr`, `jq` and the like; the shell's own grammar
     and settings (`if`, `for`, `fi`, `done`, `exit`, `set` without `-a`); `find` with no action that runs or writes
     (`-exec`, `-ok`, `-delete`, `-fprint`, `-fls`); git with a verb that reads or records (`status`, `diff`, `log`,
-    `show`, `blame`, `ls-files`, `grep`, `add`, `commit`) and no `--output`; `sed` with only its reading options (`-n`,
+    `show`, `blame`, `ls-files`, `grep`, `add`, `commit`) and no option that names a program for it to run or a file
+    to write: no global `-c`, `--config-env` or `--exec-path`, no `-O` or `--open-files-in-pager`, no `--ext-diff`,
+    no `--output`; `sed` with only its reading options (`-n`,
     `-E`, `-r`, `-s`, `-u`, `-z`, `-e`, `--sandbox`; so no `-i` in any cluster and no `--in-place`) and a script that
     names no protected file and, read command by command as sed reads it, writes or runs nothing: no `w`, `W` or `e`
     command after any address (a number, `first~step`, `$`, a regex in any delimiter) and no `w` or `e` flag on an `s`
@@ -214,7 +216,11 @@ variable the agent's shell exported in an earlier command, or that a file read b
 with `.ONESHELL`, a recipe line holding a `cd` asks instead of being read; a line holding `$(MAKE)` runs whole under the
 hook's `make -n`, so one that carries another command makes the whole Makefile ask, whichever target is named (the
 hook does not work out which recipes a target's chain holds); a `+` line or a `$(shell …)` that calls make by name, not
-through `$(MAKE)`, still starts it while the hook reads, as the review shows.
+through `$(MAKE)`, still starts it while the hook reads, as the review shows. git's reading verbs run the repository's
+hooks, filters and configured programs (`commit` its hooks, `add` a clean filter, `diff`, `log` and `show` a textconv or
+an external diff, `status` an fsmonitor) as the repository's configuration names them: the hook reads the line, not
+that configuration, so a program an earlier act configured runs unread beside a make. Whether `add`, `commit`,
+`status`, `diff` and `log` stay readers is the Regent's open question (QA-station-make-03 W3).
 
 **regency's own Makefile** (repository root, never shipped): `PYTHON ?= python`; `gate`, whose prerequisites are CI's
 checks (`build-check`, `conventions`, `doctor`); and `resume`, the return inputs of conventions §10 in order. It is
