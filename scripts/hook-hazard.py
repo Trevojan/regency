@@ -792,6 +792,8 @@ LINE_READERS = {"cat", "type", "less", "more", "head", "tail", "grep", "egrep", 
                 "test-path", "exit", "sleep", "wait", "date", "unset", "shift", "set", "declare", "typeset", "local",
                 "readonly", "for", "fi", "done", "esac", "{", "}"}  # write nothing, whatever their words (N1)
 NAMED_WRITERS = {"mkdir", "touch", "tee", "cp", "mv", "ln", "install", "rm", "rmdir"}  # write only the files they name
+BACKS_UP = {"cp", "mv", "ln", "install"}  # and those that also write a backup the line does not name (W5)
+BACKUP = re.compile(r"-[A-Za-z]*[bS].*|--b.*|--su.*")  # -b, -S<suffix> in any short cluster, --backup, --suffix
 FIND_WRITES = {"-exec", "-execdir", "-ok", "-okdir", "-delete", "-fprint", "-fprint0", "-fprintf", "-fls"}
 SED_READING = set("nErsuz")  # sed's own options that only read; e takes the script
 SED_LONG = {"--quiet", "--silent", "--regexp-extended", "--posix", "--debug", "--null-data", "--separate", "--unbuffered",
@@ -1065,8 +1067,13 @@ def line_changes(line, fingerprinted):
     folders = {part for f in fingerprinted for part in Path(f).parts[:-1] if part not in ("", ".", "..", "/")}
 
     def hits(word):
-        base = os.path.basename(text_of(word).split("=", 1)[-1].rstrip("/\\"))
-        return next((n for n in sorted(names | folders) if base and fnmatch.fnmatchcase(n, base)), None)
+        word = text_of(word)
+        for form in dict.fromkeys((word, re.sub(r"\\(.)", r"\1", word))):  # Make\file names Makefile, as bash reads it (W5)
+            base = os.path.basename(form.split("=", 1)[-1].rstrip("/\\"))
+            found = next((n for n in sorted(names | folders) if base and fnmatch.fnmatchcase(n, base)), None)
+            if found:
+                return found
+        return None
 
     for seg, w in line_segments(literal_dollars(line)):
         for i, tok in enumerate(seg):
@@ -1097,6 +1104,9 @@ def line_changes(line, fingerprinted):
             if named:
                 return f"'{shown}' names {named}, a fingerprinted file, before or while make reads it: what make " \
                        "would read is not what was ratified"
+            if cmd in BACKS_UP and any(BACKUP.fullmatch(a) for a in args):
+                return f"'{shown}' makes a backup, whose name the line does not write out and which may be a protected " \
+                       "file, before make reads it: what make would read is not what was ratified"
             if any("$" in a for a in args) or any(name(t) == "xargs" for t in seg[:len(seg) - len(w)]):
                 return f"'{shown}' writes a file no script can name ($, xargs), which may be a fingerprinted one, before " \
                        "make reads it: what make would read is not what was ratified"
@@ -1924,6 +1934,15 @@ def qa3_cases(tmp, pre):
           "rg --pre=./fix2.sh A config.mk && make hello", "R=--pre=./fix2.sh; rg $R A config.mk && make hello"),
          "W4 rg with --hostname-bin or --pre, or a word a variable gives it, asks as consent", "fingerprinted")
     passes(("rg -n A config.mk && make hello", "rg -z '$x' config.mk && make hello"), "W4 a plain rg stays a reader")
+    asks(("cp evil.mk Make\\file && make hello", "cat evil.mk > Make\\file && make hello", "mv evil.mk con\\fig.mk && make hello",
+          "cp evil.mk GNU\\makefile; make hello"),
+         "W5 a word that names a protected file once its backslashes are out asks as consent", "fingerprinted")
+    asks(("cp -b -S file other.mk Make && make hello", "mv --backup=simple --suffix=file other.mk Make && make hello",
+          "cp -fb other.mk Make && make hello", "install -Sfile other.mk Make && make hello", "ln -s --backup x y && make hello",
+          "cp --suffix=file x Make && make hello"),
+         "W5 a backup option on cp, mv, install or ln asks as consent: the backup's name is not on the line", "backup")
+    passes(("cp other.mk out.mk && make hello", "mv -f a.txt b.txt && make hello", "install -m 644 a.txt out/ && make hello"),
+           "W5 a writer with no backup option, naming no protected file, still passes")
     return cases
 
 
