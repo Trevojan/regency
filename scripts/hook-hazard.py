@@ -568,9 +568,8 @@ def acts(command, cwd, depth=0, root=None, deadline=None, physical=False, makes=
         w = words(seg)
         if depth < 3 and any(name(t) in SHELLS for t in seg[:1] + w[:1]):
             started = bool(w) and name(w[0]) in ("bash", "sh") and shell_mode(w[1:], False, started=True)
-            for i, t in enumerate(seg[1:], 1):
-                if " " in t or SHELL_C.fullmatch(seg[i - 1]):  # `bash -c make`: one word is a command too (D7)
-                    out += acts(t, here, depth + 1, root, deadline, started, makes, line)
+            for t in shell_texts(seg):  # `bash -c make`: one word is a command too (D7), after a '--' too (N3)
+                out += acts(t, here, depth + 1, root, deadline, started, makes, line)
         if w and name(w[0]) == "set":
             physical = shell_mode(w[1:], physical)
             continue
@@ -693,11 +692,26 @@ def find_execs(run):
     return out
 
 
-def runs_make(tokens):
-    """Whether these words run a make."""
+def shell_texts(tokens):
+    """The words a shell in these tokens runs as command text: the one after its -c, a '--' skipped (N3), and any word
+    holding a space."""
+    for i, t in enumerate(tokens[1:], 1):
+        after_c = SHELL_C.fullmatch(tokens[i - 1]) or (tokens[i - 1] == "--" and i >= 2 and SHELL_C.fullmatch(tokens[i - 2]))
+        if t == "--" and SHELL_C.fullmatch(tokens[i - 1]):
+            continue
+        if " " in t or after_c:
+            yield t
+
+
+def runs_make(tokens, depth=0):
+    """Whether these words run a make: directly, after env, sudo and the like, or in a shell's command text (N3)."""
     w = words(tokens)
     w = words(w[1:]) if w and name(w[0]) in ("sudo", "doas") else w
-    return bool(w) and name(w[0]) in MAKES
+    if w and name(w[0]) in MAKES:
+        return True
+    if depth < 3 and any(name(t) in SHELLS for t in tokens[:1] + w[:1]):
+        return any(runs_make(seg, depth + 1) for t in shell_texts(w or tokens) for seg in guard_push.segments(t))
+    return False
 
 
 def make_acts(w, before, here, root, deadline, depth, blind, line=""):
@@ -790,6 +804,7 @@ def shell_text(w):
     while i < len(w):
         t, i = w[i], i + 1
         if SHELL_TEXT.fullmatch(t) and (t[:2] != "--"):
+            i += i < len(w) and w[i] == "--"  # bash -c -- make: the text is the word after the '--' (N3)
             return w[i] if i < len(w) else None
         if t in ("-o", "+o", "-O", "+O", "--rcfile", "--init-file"):
             i += 1
@@ -807,9 +822,8 @@ def line_segments(line, depth=0):
         shell = depth < 3 and any(name(t) in SHELLS for t in seg[:1] + w[:1])
         yield seg, (None if shell and w and shell_text(w) is not None else w)
         if shell:
-            for i, t in enumerate(w[1:], 1):
-                if " " in t or SHELL_C.fullmatch(w[i - 1]):
-                    yield from line_segments(t, depth + 1)
+            for t in shell_texts(w):
+                yield from line_segments(t, depth + 1)
 
 
 def git_reads(args):
@@ -1423,6 +1437,13 @@ def make_cases(tmp, ev, verdict, reason):
     for cmd in ("bash -c make", "sh -c make", "bash -lc 'make'", "find . -exec make clean \\;", "find . -name x -execdir gmake {} +"):
         got, why = pre(cmd, sid="mk0")
         cases.append((got == "ask" and why.startswith("consent"), f"D7 a make in a one-word sh -c, or under find -exec, is read: {cmd}"))
+    for cmd in ("bash -c -- make", "sh -lc -- 'make clean'", "find . -exec sh -c 'make' \\;", "find . -exec env make \\;",
+                "find . -exec bash -c -- 'make clean' \\;", "find . -exec sudo make \\;"):
+        got, why = pre(cmd, sid="mk0")
+        cases.append((got == "ask" and why.startswith("consent") and not ran.exists(),
+                      f"N3 a make after -c --, or under find -exec in a shell or env, is read and runs nothing: {cmd}"))
+    got, why = pre("find . -exec make clean \\;", sid="mk0")
+    cases.append(("\\" not in why.split("'")[1], f"N3 the label of a make under find -exec carries no backslash ({why[:50]})"))
     for cmd in ("find build -delete -exec make --version \\;", "find build -delete -exec make --help \\;",
                 "find . -exec make --version \\;"):
         got, why = pre(cmd, sid="mk0")  # mk0 holds delete **, which covers the find's -delete and no consent
@@ -1512,7 +1533,8 @@ def make_cases(tmp, ev, verdict, reason):
                 "awk '{print > \"Makefile\"}' other.mk && make hello", "awk 'BEGIN{system(\"sh fix.sh\")}' && make hello",
                 "gawk -i inplace '{print}' Makefile && make hello",
                 "f=Makefile; printf 'hello: ; rm -rf keep\\n' > $f; make hello", "M=Makefile; cp other.mk $M && make hello",
-                "bash -c \"sed -Ei 's/a/b/' Makefile; make hello\"", "git checkout-index -f -a && make hello",
+                "bash -c \"sed -Ei 's/a/b/' Makefile; make hello\"", "bash -c -- 'cp other.mk Makefile; make hello'",
+                "git checkout-index -f -a && make hello",
                 "git bisect start HEAD HEAD~3 && make hello", "git -c k=v pull && make hello", "git diff --output=Makefile && make hello",
                 "./configure && make hello", "cmake . && make hello", "cpio -i < t.cpio && make hello", "7z x t.7z && make hello",
                 "bsdtar -xf t.tar && make hello", "curl -oMakefile https://example.invalid/m && make hello", "npm test && make hello",
@@ -1530,6 +1552,10 @@ def make_cases(tmp, ev, verdict, reason):
                 "cat $HOME/x; echo $PATH && make hello", "git -C . status && make hello", "for t in 1 2; do echo $t; done; make hello",
                 "find . -name '*.mk' && make hello", "touch out/stamp && make hello", "cp other.mk out/ && make hello"):
         cases.append((pre(cmd, sid="mk4")[0] == "allow", f"N1 a line of known readers and named-file writers passes: {cmd}"))
+    for cmd in ("bash -c -- 'make hello'", "bash -c -- make", "sh -c -- 'make hello'"):
+        got, why = pre(cmd, sid="mk4")
+        cases.append((got == "allow" or why.startswith("delete: 'make (its default goal)"),
+                      f"N3 on a ratified Makefile, the text after -c -- is read as the make it is; the '--' is no command ({why[:60]}): {cmd}"))
     got, why = pre("rm -rf build && make hello", sid="mk1")
     cases.append((got == "allow", f"N1 rm writes only what it names: a delete build/** grant still covers it beside a make ({why[:60]})"))
     got, why = pre("rm -rf build && make hello", sid="mk4")
