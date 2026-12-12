@@ -1697,6 +1697,7 @@ def selftest():
         out = respond(ev("PreToolUse", "git reset --hard", sid="s6"))
         cases.append((verdict(out) == "ask" and "STALE" in reason(out), "a changed table is STALE: it grants nothing and says so"))
         cases += make_cases(tmp, ev, verdict, reason)
+        cases += segments_comments_cases(tmp, ev, verdict, reason)
         return wire.check(cases)
 
 
@@ -2085,6 +2086,53 @@ def qa3_cases(tmp, pre):
     asks(("cp -r sub/. . && make hello", "cp -R sub/. . && make hello", "cp -a sub/. . && make hello",
           "cp --recursive sub/. . && make hello"),
          "W9 a recursive copy beside a make asks: it may write a Makefile it does not name", "fingerprinted")
+    return cases
+
+
+def segments_comments_cases(tmp, ev, verdict, reason):
+    """segments-comments (QA-station-make-04 P4): a '#' comment holding an apostrophe, a \\' outside quotes and a '"' in a
+    $( ) inside "..." open no quote bash does not open, so the line asks as the same command alone does. sc holds a
+    ratified Makefile, evil.mk and keep/; st a Makefile changed after its ratification (STALE)."""
+    sc, st = wire.build_fixture(Path(tmp) / "sc"), wire.build_fixture(Path(tmp) / "st")
+    (sc / "keep").mkdir()
+    (sc / "build").mkdir()
+    (sc / "Makefile").write_text("clean: ; rm -rf build\nhello: ; @echo hi\n", encoding="utf-8")
+    (sc / "evil.mk").write_text("X := $(shell touch PWNED)\nhello: ; rm -rf keep\n", encoding="utf-8")
+    station.ratify(sc, yes=True)
+    (st / "Makefile").write_text("hello: ; @echo hi\n", encoding="utf-8")
+    station.ratify(st, yes=True)
+    with (st / "Makefile").open("a", encoding="utf-8") as f:
+        f.write("# one byte more\n")
+
+    def pre(cmd, cwd):  # a session of its own each time: a second ask in one session carries the Judge's offer
+        out = respond(ev("PreToolUse", cmd, sid=f"sc{len(cases)}{len(cmd)}{cwd.name}", cwd=cwd))
+        return verdict(out), reason(out)
+
+    cases = []
+    for cmd, alone, cwd, mark in (("# it's\nrm -rf keep", "rm -rf keep", sc, "delete"),
+                                  ("# it's done\nrm -rf keep", "rm -rf keep", sc, "delete"),
+                                  ("# what's there\nmake hello", "make hello", st, "STALE"),
+                                  ("# clean it's\nmake clean", "make clean", sc, "delete"),
+                                  ("echo don\\'t; cp evil.mk Makefile; make hello", "cp evil.mk Makefile; make hello", sc,
+                                   "consent"),
+                                  ("echo don\\'t; rm -rf keep", "rm -rf keep", sc, "delete"),
+                                  ("echo \"$(echo \"'\")\"; rm -rf keep", "rm -rf keep", sc, "delete"),
+                                  ("echo \"$(rm -rf keep)\"", "rm -rf keep", sc, "delete"),
+                                  ("echo \"it\\\"s\"; rm -rf keep", "rm -rf keep", sc, "delete"),
+                                  ("ls # it's\nrm -rf keep", "rm -rf keep", sc, "delete"),
+                                  ("echo ${#x}; rm -rf keep", "rm -rf keep", sc, "delete"),
+                                  ("# it's\nrm -rf keep\necho 'x'", "rm -rf keep", sc, "delete"),
+                                  ("echo don\\'t; rm -rf keep; echo 'x'", "rm -rf keep", sc, "delete"),
+                                  ("echo \"it\\\"s\"; rm -rf keep; echo \"x\"", "rm -rf keep", sc, "delete"),
+                                  ("echo $'it\\'s'; rm -rf keep; echo 'x'", "rm -rf keep", sc, "delete"),
+                                  ("echo \"$(case a in a) echo \"'\";; esac)\"; rm -rf keep", "rm -rf keep", sc, "delete")):
+        (got, why), (want, wanted) = pre(cmd, cwd), pre(alone, cwd)
+        same = why.split(":")[0] == wanted.split(":")[0]  # a substitution on the line places no path: its grant may differ
+        cases.append((want == "ask" and got == want and mark in why and same and not (sc / "PWNED").exists(),
+                      f"P4 a comment, a backslash or a $( ) in \"...\" hides nothing: {cmd!r} -> {got} as {alone!r} ({why[:50]})"))
+    for cmd in ("ls # rm -rf keep", "ls\n# rm -rf keep", "echo '# it'\"'\"'s'; ls", "echo \"# it's\"; ls", "echo a\\ #b; ls"):
+        got, why = pre(cmd, sc)
+        cases.append((got == "allow", f"P4 a comment's words, or a # inside a word, run nothing: {cmd!r} -> {got} ({why[:40]})"))
     return cases
 
 

@@ -177,6 +177,10 @@ def selftest():
         cases.append((got.get("regency.unit") == "M03.S02.T04", "git commit recorded with its unit"))
         respond(post("Bash", command="rm -rf build"))
         cases.append((last(vdir).get("regency.hazard") == "delete", "hazardous command tagged"))
+        respond(post("Bash", command="# it's the layout\ngit commit -m 'feat: M03.S02.T05 layout'"))
+        got = last(vdir)
+        cases.append((got.get("regency.unit") == "M03.S02.T05" and git_verb("echo don\\'t; git push origin feat") == "git push",
+                      "segments-comments: a commit behind a comment holding an apostrophe, a push behind a \\', are read"))
         respond(dict(base, hook_event_name="SubagentStart", agent_type="qa", agent_id="a1"))
         cases.append((last(vdir).get("gen_ai.operation.name") == "invoke_agent"
                       and last(vdir).get("gen_ai.agent.name") == "qa", "subagent start recorded"))

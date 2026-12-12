@@ -24,9 +24,10 @@ from the current branch and its upstream).
 It reads a command's text before it runs, and hooks/hooks.json fires it only when Claude Code's `if: git *` matches:
 `cd x && git push ...` and `bash -c "git push ..."` reached it in a live session (2.1.302), but nothing here decides
 what that filter lets through, so no row of the table says a given form gets this far.
-What it does NOT read: a chain that changes branch first, revisions with braces, line continuations,
-redirects glued to a word, substitutions, git aliases (`git p`), scripts that push internally, `gh pr
-merge`, a push that configuration widens (`push.default=matching`, `remote.<name>.mirror`).
+Quotes, comments, backslashes, line continuations and a $( ) inside "..." are read as bash reads them (segments()).
+What it does NOT read: a chain that changes branch first, revisions with braces, redirects glued to a word, what a
+substitution prints, git aliases (`git p`), scripts that push internally, `gh pr merge`, a push that configuration
+widens (`push.default=matching`, `remote.<name>.mirror`).
 hook-refs.py stands behind it, on the refs git really sends (library/hooks.md §2).
 A missing/broken script FAILS OPEN in Claude Code, so run --selftest after moving this folder.
 
@@ -54,10 +55,27 @@ GIT_VALUE_OPTS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec
 
 # ---------- tokenising -------------------------------------------------------------------------
 
+COMMENT_AFTER = set(" \t\r\n;&|()<>")  # a '#' after one of these, or first, starts a word: bash reads a comment
+DQ_ESCAPES = set('$`"\\\n')        # what a backslash escapes inside "...", as bash reads it
+MAX_NEST = 8                          # $( ) inside "..." read this deep; past it, as text
+
+
 def segments(cmd):
-    """Split a shell/PowerShell command into segments of tokens (quotes removed). Quote-aware."""
-    segs, cur, tok, quote, has = [], [], [], None, False
-    i, n = 0, len(cmd)
+    """Split a shell/PowerShell command into segments of tokens (quotes removed), read as bash reads its quotes.
+
+    A '#' that starts a word outside quotes opens a comment to the end of the line, whose quotes open nothing. A
+    backslash outside single quotes makes the next character text: outside quotes it stays in the word beside it (so a
+    Windows path keeps its separators), inside "..." it goes before $ ` " \\, and before a newline both go (a line
+    continuation). A $( ) or a backtick pair inside "..." is read as commands too, its segments before the word that
+    holds its text. A quote still open at the end, which bash refuses, has the text after it read as commands as well:
+    when this reader cannot be sure where a quote closes, it reads more, never less (QA-station-make-04 P4)."""
+    return _read(cmd or "", 0, 0, False)[0]
+
+
+def _read(cmd, i, depth, closes):
+    """The segments from i on, and where they end: at the end of cmd, or (closes) at the ')' closing a $( )."""
+    segs, cur, tok, quote, has, nest, opened, dollar = [], [], [], None, False, 0, None, False
+    n = len(cmd)
 
     def end_tok():
         nonlocal tok, has
@@ -73,26 +91,70 @@ def segments(cmd):
         cur = []
 
     while i < n:
-        c = cmd[i]
-        if quote:
-            if c == quote:
+        c, was, dollar = cmd[i], dollar, False
+        if quote == "'":
+            if c == "'":
                 quote = None
             else:
                 tok.append(c)
+        elif quote == "$'":  # $'...': a backslash escapes, \\' included
+            if c == "\\" and i + 1 < n:
+                tok.append(cmd[i + 1] if cmd[i + 1] in "'\\" else cmd[i:i + 2])
+                i += 1
+            elif c == "'":
+                quote = None
+            else:
+                tok.append(c)
+        elif quote == '"':
+            if c == '"':
+                quote = None
+            elif c == "\\" and i + 1 < n and cmd[i + 1] in DQ_ESCAPES:
+                tok.append("" if cmd[i + 1] == "\n" else cmd[i + 1])
+                i += 1
+            elif cmd.startswith("$(", i) and depth < MAX_NEST:
+                inner, j = _read(cmd, i + 2, depth + 1, True)
+                segs += inner
+                tok.append(cmd[i:j + 1])
+                i = j
+            elif c == "`" and depth < MAX_NEST and re.search(r"(?<!\\)`", cmd[i + 1:]):
+                j = i + 1 + re.search(r"(?<!\\)`", cmd[i + 1:]).start()
+                segs += _read(cmd[i + 1:j], 0, depth + 1, False)[0]
+                tok.append(cmd[i:j + 1])
+                i = j
+            else:
+                tok.append(c)
+        elif c == "\\" and i + 1 < n:
+            if cmd.startswith("\n", i + 1) or cmd.startswith("\r\n", i + 1):
+                i += 1 if cmd[i + 1] == "\n" else 2  # a line continuation: both go
+            else:
+                tok.append(cmd[i:i + 2])
+                i += 1
+        elif c == "#" and not tok and not has and (i == 0 or cmd[i - 1] in COMMENT_AFTER):
+            j = cmd.find("\n", i)
+            i = n if j < 0 else j  # the newline ends the segment, as it would without the comment
+            continue
         elif c in "'\"":
-            quote, has = c, True
+            quote, has, opened = ("$'" if c == "'" and was else c), True, i
         elif c in SEPARATORS:
+            if closes and c == ")" and nest == 0:
+                end_seg()
+                return segs, i
+            nest += closes and {"(": 1, ")": -1}.get(c, 0)
             end_seg()
         elif c.isspace():
             end_tok()
         elif c == "$" and cmd[i:i + 2] == "$(":
             end_seg()
+            nest += closes
             i += 1
         else:
+            dollar = c == "$" and not was
             tok.append(c)
         i += 1
     end_seg()
-    return segs
+    if quote and depth < MAX_NEST:  # bash refuses a quote left open: what follows it is read as commands too
+        segs += _read(cmd, opened + 1, depth + 1, False)[0]
+    return segs, n
 
 
 HEREDOC = re.compile(r"<<(-?)[ \t]*(?:'([^'\n]+)'|\"([^\"\n]+)\"|\\?([A-Za-z_][A-Za-z0-9_]*))")
@@ -389,6 +451,22 @@ CASES = [  # command, current branch, upstream branch, expected
     ("git push --tag --no-ta origin", "main", "main", "deny"),
     ("git push --no-verify origin feat", "feat", "feat", "ask"),
     ("git push --no-verify origin main", "feat", "feat", "deny"),
+    # segments-comments (QA-station-make-04 P4): a comment, a backslash and a $( ) in "..." read as bash reads them
+    ("# it's done\ngit push --force origin main", "feat", "feat", "deny"),
+    ("echo don\\'t; git push origin main", "feat", "feat", "deny"),
+    ("echo \"$(echo \"'\")\"; git push origin main", "feat", "feat", "deny"),
+    ("echo \"$(git push origin main)\"", "feat", "feat", "deny"),
+    ("echo \"it\\\"s\"; git push origin main", "feat", "feat", "deny"),
+    ("echo ${#x}; git push origin main", "feat", "feat", "deny"),
+    ("git push origin feat # it's main", "feat", "feat", "allow"),
+    ("git push \\\n  origin main", "feat", "feat", "deny"),
+    # and when a later quote would close the one misread, so that nothing is left open at the end
+    ("# it's\ngit push origin main\necho 'x'", "feat", "feat", "deny"),
+    ("echo don\\'t; git push origin main; echo 'x'", "feat", "feat", "deny"),
+    ("echo \"it\\\"s\"; git push origin main; echo \"x\"", "feat", "feat", "deny"),
+    ("echo $'it\\'s'; git push origin main; echo 'x'", "feat", "feat", "deny"),
+    # a case pattern's ')' closes the $( ) here before bash closes it: the quote left open reads what follows
+    ("echo \"$(case a in a) echo \"'\";; esac)\"; git push origin main", "feat", "feat", "deny"),
 ]
 
 GRANTED = [  # the same decision with a `push` grant of main in force
@@ -454,6 +532,39 @@ def lookup_cases():
                 ('"deny"' in wire_answer("s2"), "on the wire, the hook denies it to another session")]
 
 
+FUZZ = ("p", "q", "x", " ", " ", ";", "\n", "\n", "#", "# x's", "'", "'", '"', '"', "\\", "\\'", '\\"', "$(", "$(",
+        ")", "(", "$'", "{", "}", "`", "|", "&&", " p", "; q")  # the pieces a fuzzed line is drawn from
+
+
+def against_bash(lines=300, seed=12):
+    """segments-comments: segments() read differentially against a real bash, on lines fuzzed from FUZZ. bash runs each
+    with only two functions, p and q, to call (PATH empty, no rc file), and every p or q it called must stand at the
+    head of a segment here, read as the guards read a name: reading more is the safe side, reading less hides a
+    command. The functions write to stderr, so no substitution prints a command name; a $ at either end of a head is
+    set aside, since a $'...' word keeps its $ here (QA-station-make-04 V1, another unit). None when no bash is here."""
+    import random
+    import shutil
+    bash = shutil.which("bash")
+    if not bash or os.name == "nt":
+        return None
+    rnd, missed = random.Random(seed), []
+    with tempfile.TemporaryDirectory() as tmp:
+        env = {"PATH": str(Path(tmp) / "none"), "HOME": tmp}
+        for _ in range(lines):
+            line = "".join(rnd.choice(FUZZ) for _ in range(rnd.randint(3, 14)))
+            prog = "p(){ echo @p@ >&2; }; q(){ echo @q@ >&2; }\n" + line
+            try:
+                r = subprocess.run([bash, "--norc", "--noprofile", "-c", prog], capture_output=True, text=True,
+                                   env=env, cwd=tmp, timeout=5, stdin=subprocess.DEVNULL)
+            except subprocess.TimeoutExpired:
+                continue
+            ran = [w.strip("@") for w in r.stderr.split() if w in ("@p@", "@q@")]
+            heads = [basename(seg[0]).strip("$") for seg in segments(line) if seg]  # $'p' keeps its $ (QA-04 V1)
+            if any(ran.count(c) > heads.count(c) for c in ("p", "q")):
+                missed.append(line)
+    return missed
+
+
 def selftest():
     bad = 0
     for table, granted in ((CASES, no_grant), (GRANTED, lambda b, c: b == "main")):
@@ -463,6 +574,10 @@ def selftest():
                 bad += 1
                 print(f"MISMATCH  want {want:5} got {got:5}  {cmd!r}  ({why})")
     looked_up = lookup_cases()
+    missed = against_bash()
+    if missed is None:
+        print("note  no bash here: the differential reading against bash is skipped")
+    looked_up.append((not missed, f"segments() reads every command bash ran on 300 fuzzed lines: {(missed or [])[:3]}"))
     for ok, label in looked_up:
         if not ok:
             bad += 1
