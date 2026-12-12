@@ -201,18 +201,21 @@ it would be without the make):
   makes a name reference (`declare -n`), which may point at one: each as a variable set before make does. A reader or a
   writer with a variable set before it (`PATH=… cat`, `GIT_EXTERNAL_DIFF=… git diff`, `LESSOPEN=… less`) asks too: the
   variable can make it run a program. A reader may name a protected file; a writer may not.
-- A ratified Makefile: the hook runs `make -n -B -k -f <file> MAKE=<a no-op> <targets>` in the cleaned environment
-  above (plus `LC_ALL=C`) inside the line's 3 seconds, and reads every printed line as if typed in the folder make runs
-  in, make's own messages too (they name nothing a shell runs, and nothing a recipe prints moves where lines are read).
+- A ratified Makefile: the hook runs `make -n -B -k -f <file> MAKE=<a no-op> <targets>` in the cleaned environment above
+  (plus `LC_ALL=C`) inside the line's 3 seconds, and reads every printed line as if typed in the folder make runs in,
+  make's own messages too (they name nothing a shell runs, and nothing a recipe prints moves where lines are read).
   `MAKE` stands for a no-op, so the hook's reading starts no sub-make: a `$(MAKE)` line is read as the `make` it types,
-  through this same door, where it would run, and a sub-make on a Makefile nobody ratified asks as `consent`. A
-  recipe's `delete`, `discard`, `history` or `layout` act asks and an ordinary grant covers it; a cloud write, an
-  install and a write to a grant store keep their own verdicts. A reading that runs out of time asks and says so.
-  `make -n` still runs `+` lines, `$(shell …)` and every recipe line holding `$(MAKE)`, whole, with only the `$(MAKE)`
-  word made a no-op: that is why the hook calls it only on a ratified Makefile, whose review names each of them. And
-  when a recipe line of the ratified Makefile or an include holds `$(MAKE)` beside a redirect or any command but a
-  make, a `cd` or the shell's grammar (`for`, `if`, `[`, `true`), the hook does not call `make -n` there at all: every
-  make on that Makefile asks as `consent`, naming the line, since reading it would run the rest of the line.
+  through this same door, where it would run, and a sub-make on a Makefile nobody ratified asks as `consent`. A recipe's
+  `delete`, `discard`, `history` or `layout` act asks and an ordinary grant covers it; a cloud write, an install and a
+  write to a grant store keep their own verdicts. A reading that runs out of time asks and says so. `make -n` still runs
+  `+` lines, `$(shell …)` and every recipe line holding `$(MAKE)`, whole, with only the `$(MAKE)` word made a no-op:
+  that is why the hook calls it only on a ratified Makefile, whose review names each of them. And when a recipe line of
+  the ratified Makefile or an include holds `$(MAKE)` beside a redirect or any command but a make, a `cd` or the shell's
+  grammar (`for`, `if`, `[`, `true`), or beside a backtick, a `$$(` or any make reference but `$(MAKE)` and an automatic
+  variable (`$@`, `$<`, ...), quoted or not, since make expands it and the shell runs a substitution before the line's
+  make; or when, under `.ONESHELL`, a recipe holds `$(MAKE)` and any other line, since make runs the whole recipe as one
+  line: the hook does not call `make -n` there at all. Every make on that Makefile asks as `consent`, naming the line,
+  since reading it would run the rest of the line.
 - When the same target asks a second time in a session, the ask carries the Judge's proposal for the grant that would
   cover it, as an ask for a typed act does (the first ask says it will); the Regent records it with a `grant:` line or
   the Judge's pop-up, or says No. The grant kinds stay as they are.
@@ -221,14 +224,14 @@ Limits of the reading, stated: a file is protected by name only, as the line wri
 alias an earlier act made (`notes.txt` pointing at `Makefile`) is not followed and a write through it passes; `-B` reads
 every recipe of the chain, up to date or not (more asks, never fewer); a variable the agent's shell exported in an
 earlier command, or that a file read by `source` or `.` exports, is not seen; with `.ONESHELL`, a recipe line holding a
-`cd` asks instead of being read; a line holding `$(MAKE)` runs whole under the hook's `make -n`, so one that carries
-another command makes the whole Makefile ask, whichever target is named (the hook does not work out which recipes a
-target's chain holds); a `+` line or a `$(shell …)` that calls make by name, not through `$(MAKE)`, still starts it
-while the hook reads, as the review shows. git's reading verbs run the repository's hooks, filters and configured
-programs (`commit` its hooks, `add` a clean filter, `diff`, `log` and `show` a textconv or an external diff, `status` an
-fsmonitor) as the repository's configuration names them: the hook reads the line, not that configuration, so a program
-an earlier act configured runs unread beside a make. Whether `add`, `commit`, `status`, `diff` and `log` stay readers is
-the Regent's open question (QA-station-make-03 W3).
+`cd` asks instead of being read; a line holding `$(MAKE)` (under `.ONESHELL`, a recipe holding one) runs whole under the
+hook's `make -n`, so one that carries another command makes the whole Makefile ask, whichever target is named (the hook
+does not work out which recipes a target's chain holds); a `+` line or a `$(shell …)` that calls make by name, not
+through `$(MAKE)`, still starts it while the hook reads, as the review shows. git's reading verbs run the repository's
+hooks, filters and configured programs (`commit` its hooks, `add` a clean filter, `diff`, `log` and `show` a textconv or
+an external diff, `status` an fsmonitor) as the repository's configuration names them: the hook reads the line, not that
+configuration, so a program an earlier act configured runs unread beside a make. Whether `add`, `commit`, `status`,
+`diff` and `log` stay readers is the Regent's open question (QA-station-make-03 W3).
 
 **regency's own Makefile** (repository root, never shipped): `PYTHON ?= python`; `gate`, whose prerequisites are CI's
 checks (`build-check`, `conventions`, `doctor`); and `resume`, the return inputs of conventions §10 in order. It is
