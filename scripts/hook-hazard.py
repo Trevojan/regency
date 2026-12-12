@@ -902,9 +902,11 @@ def line_changes(line, fingerprinted):
     whatever the line writes first is text nobody read. Read by rule, not by a list of writers: beside the make, every
     other command must be a known reader (LINE_READERS; find, git, sed and awk in their reading forms), a writer of only
     the files it names (NAMED_WRITERS) when none of them is fingerprinted, a make or a cd; anything else asks. A
-    redirect into a fingerprinted file, or into a word holding $, asks; so does an export. Read on the safe side: by
+    redirect into a fingerprinted file, or into a word holding $, asks; so does an export. A file named GNUmakefile,
+    makefile or Makefile is protected as a fingerprinted one is: make would read a new one in place of the one ratified
+    (QA-station-make-03 W1). Read on the safe side: by
     name only, wherever it lands, and anywhere on the line (a loop runs a later command before the next make)."""
-    names = {os.path.basename(f) for f in fingerprinted}
+    names = {os.path.basename(f) for f in fingerprinted} | set(station.MAKEFILE_NAMES)  # make reads a new one first (W1)
     folders = {part for f in fingerprinted for part in Path(f).parts[:-1] if part not in ("", ".", "..", "/")}
 
     def hits(word):
@@ -1700,6 +1702,34 @@ def make_cases(tmp, ev, verdict, reason):
     got, why = pre("mv mk old && make hello", cwd=nest)
     cases.append((got == "ask" and why.startswith("consent") and "fingerprinted" in why and pre("ls mk && make hello", cwd=nest)[0] == "allow",
                   "N1 a writer naming the folder of a fingerprinted include asks as consent; a reader naming it passes"))
+    return cases + qa3_cases(tmp, pre)
+
+
+def qa3_cases(tmp, pre):
+    """QA-station-make-03 W1-W9, on a ratified Makefile with an include, as QA's probes built it."""
+    w = wire.build_fixture(Path(tmp) / "w3")
+    (w / "keep").mkdir()
+    (w / "Makefile").write_text("include config.mk\n-include local.mk\nhello: ; @echo hi\n", encoding="utf-8")
+    (w / "config.mk").write_text("A = 1\n", encoding="utf-8")
+    (w / "evil.mk").write_text("X := $(shell touch PWNED)\nhello: ; rm -rf keep\n", encoding="utf-8")
+    station.ratify(w, yes=True)
+    cases = []
+
+    def asks(cmds, label, mark=""):
+        for cmd in cmds:
+            got, why = pre(cmd, sid="w3", cwd=w)
+            cases.append((got == "ask" and why.startswith("consent") and mark in why and not (w / "PWNED").exists(),
+                          f"{label} ({why[9:70]}): {cmd}"))
+
+    def passes(cmds, label):
+        for cmd in cmds:
+            got, why = pre(cmd, sid="w3", cwd=w)
+            cases.append((got == "allow", f"{label} ({why[:60]}): {cmd}"))
+
+    asks(("cp evil.mk GNUmakefile && make hello", "cp evil.mk makefile && make hello", "mv evil.mk makefile && make hello",
+          "ln -s evil.mk GNUmakefile && make hello", "cat evil.mk > makefile && make hello", "cat evil.mk > makefile\nmake hello",
+          "tee GNUmakefile < evil.mk; make hello"),
+         "W1 a writer or redirect naming a file make reads in place of the ratified one asks as consent", "akefile")
     return cases
 
 
