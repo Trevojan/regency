@@ -166,8 +166,9 @@ it would be without the make):
 - The hook fingerprints the Makefile before the line runs, so a make whose line could first change a fingerprinted file
   (the Makefile or an include) asks as `consent` too, and so does one whose line could first write a file named
   `GNUmakefile`, `makefile` or `Makefile`: make looks for them in that order, so a new one is read in place of the one
-  ratified. Below, a *protected file* is a fingerprinted file or a file of one of those three names. That is read by
-  rule, not by a list of writers: beside the make, every other command on the line, at any depth of `sh -c` or `eval`
+  ratified. Below, a *protected file* is a fingerprinted file or a file of one of those three names, and a word names
+  one when it does once its backslashes are taken out, as bash takes them (`Make\file`). That is read by rule, not by
+  a list of writers: beside the make, every other command on the line, at any depth of `sh -c` or `eval`
   (whose words are read as the line they join into), must be one of these, and anything else asks.
   - A known reader: `cat`, `less`, `head`, `tail`, `grep`, `rg` without `--pre` or `--hostname-bin`, `ls`, `wc`, `diff`,
     `cmp`, `stat`, the checksums, `echo`, `printf`, `test`, `[`, `true`, `pwd`, `cut`, `tr`, `jq` and the like; the
@@ -186,7 +187,8 @@ it would be without the make):
     $P` ask.
   - A writer of only the files it names (`mkdir`, `touch`, `tee`, `cp` without `-r`, `mv`, `ln`, `install`, `rm`,
     `rmdir`), when no word names a protected file or a folder on a fingerprinted file's path, no glob matches one, no
-    word holds `$`, and no `xargs` hands it words.
+    word holds `$`, no `xargs` hands it words, and no backup option (`-b`, `--backup`, `-S`, `--suffix`) on `cp`, `mv`,
+    `install` or `ln` names a file the line does not write out.
   - A make, or a `cd` (the root rule above reads it).
 
   So an interpreter given code (`python -c`, `node -e`, `perl`), a command none of these names (`npm test`,
@@ -211,16 +213,18 @@ it would be without the make):
   cover it, as an ask for a typed act does (the first ask says it will); the Regent records it with a `grant:` line or
   the Judge's pop-up, or says No. The grant kinds stay as they are.
 
-Limits of the reading, stated: `-B` reads every recipe of the chain, up to date or not (more asks, never fewer); a
-variable the agent's shell exported in an earlier command, or that a file read by `source` or `.` exports, is not seen;
-with `.ONESHELL`, a recipe line holding a `cd` asks instead of being read; a line holding `$(MAKE)` runs whole under the
-hook's `make -n`, so one that carries another command makes the whole Makefile ask, whichever target is named (the
-hook does not work out which recipes a target's chain holds); a `+` line or a `$(shell …)` that calls make by name, not
-through `$(MAKE)`, still starts it while the hook reads, as the review shows. git's reading verbs run the repository's
-hooks, filters and configured programs (`commit` its hooks, `add` a clean filter, `diff`, `log` and `show` a textconv or
-an external diff, `status` an fsmonitor) as the repository's configuration names them: the hook reads the line, not
-that configuration, so a program an earlier act configured runs unread beside a make. Whether `add`, `commit`,
-`status`, `diff` and `log` stay readers is the Regent's open question (QA-station-make-03 W3).
+Limits of the reading, stated: a file is protected by name only, as the line writes it, wherever it lands, so a link or
+alias an earlier act made (`notes.txt` pointing at `Makefile`) is not followed and a write through it passes; `-B` reads
+every recipe of the chain, up to date or not (more asks, never fewer); a variable the agent's shell exported in an
+earlier command, or that a file read by `source` or `.` exports, is not seen; with `.ONESHELL`, a recipe line holding a
+`cd` asks instead of being read; a line holding `$(MAKE)` runs whole under the hook's `make -n`, so one that carries
+another command makes the whole Makefile ask, whichever target is named (the hook does not work out which recipes a
+target's chain holds); a `+` line or a `$(shell …)` that calls make by name, not through `$(MAKE)`, still starts it
+while the hook reads, as the review shows. git's reading verbs run the repository's hooks, filters and configured
+programs (`commit` its hooks, `add` a clean filter, `diff`, `log` and `show` a textconv or an external diff, `status` an
+fsmonitor) as the repository's configuration names them: the hook reads the line, not that configuration, so a program
+an earlier act configured runs unread beside a make. Whether `add`, `commit`, `status`, `diff` and `log` stay readers is
+the Regent's open question (QA-station-make-03 W3).
 
 **regency's own Makefile** (repository root, never shipped): `PYTHON ?= python`; `gate`, whose prerequisites are CI's
 checks (`build-check`, `conventions`, `doctor`); and `resume`, the return inputs of conventions §10 in order. It is
