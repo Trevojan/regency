@@ -1487,7 +1487,7 @@ def make_cases(tmp, ev, verdict, reason):
         cases.append((got == "ask" and why.startswith("consent") and not ran.exists(),
                       f"N3 a make after -c --, or under find -exec in a shell or env, is read and runs nothing: {cmd}"))
     got, why = pre("find . -exec make clean \\;", sid="mk0")
-    cases.append(("\\" not in why.split("'")[1], f"N3 the label of a make under find -exec carries no backslash ({why[:50]})"))
+    cases.append((got == "ask" and "'" in why and "\\" not in why.split("'")[1], f"N3 the label of a make under find -exec carries no backslash ({why[:50]})"))
     for cmd in ("find build -delete -exec make --version \\;", "find build -delete -exec make --help \\;",
                 "find . -exec make --version \\;"):
         got, why = pre(cmd, sid="mk0")  # mk0 holds delete **, which covers the find's -delete and no consent
@@ -1589,7 +1589,9 @@ def make_cases(tmp, ev, verdict, reason):
                 "bsdtar -xf t.tar && make hello", "curl -oMakefile https://example.invalid/m && make hello", "npm test && make hello",
                 "sort -o Makefile other.mk && make hello", "yq -i '.a=1' Makefile && make hello", "source env.sh && make hello",
                 "$EDITOR Makefile && make hello", "mkdir -p $OUT && make hello", "ls | xargs cp -t . && make hello",
-                "find . -name '*.mk' -fprint Makefile && make hello", "rg --pre ./fix.sh x && make hello"):
+                "find . -name '*.mk' -fprint Makefile && make hello", "rg --pre ./fix.sh x && make hello",
+                "sed -n 1p $F && make hello", "awk '{print}' $F && make hello", "bash fix.sh && make hello",
+                "sh -e fix.sh; make hello"):
         got, why = pre(cmd, sid="mk4")
         cases.append((got == "ask" and why.startswith("consent") and "fingerprinted" in why,
                       f"N1 beside a make, a command that is no known reader or named-file writer asks as consent: {cmd}"))
