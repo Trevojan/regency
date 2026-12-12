@@ -193,10 +193,14 @@ it would be without the make):
 
   So an interpreter given code (`python -c`, `node -e`, `perl`), a command none of these names (`npm test`,
   `./configure`, `cmake`, `source`, `curl`), a git verb that rewrites the work tree (`checkout`, `pull`, `stash`, ...),
-  an archive (`tar`, `unzip`, `cpio`) or a recursive copy asks; so does a redirect into a protected file, or into a
-  word holding `$`; and so does a make on a line that exports a variable (`export`, `declare -x`, `typeset -x`, `set
-  -a`, `set -o allexport`, an `eval` whose text does any of these included), as a variable set before it does. A
-  reader may name a protected file; a writer may not.
+  an archive (`tar`, `unzip`, `cpio`) or a recursive copy asks; so does a redirect into a protected file, or into a word
+  holding `$`; and so does a make on a line that exports a variable (`export`, `declare -x`, `typeset -x`, `set -a`,
+  `set -o allexport`, an `eval` whose text does any of these included), as a variable set before it does, or that
+  assigns `PATH` or another variable the environment already exports (`PATH=…;`, `declare`, `typeset`, `local` or
+  `readonly` with `PATH=…`, `printf -v PATH`), which reaches make and every command after it as an export would, or that
+  makes a name reference (`declare -n`), which may point at one: each as a variable set before make does. A reader or a
+  writer with a variable set before it (`PATH=… cat`, `GIT_EXTERNAL_DIFF=… git diff`, `LESSOPEN=… less`) asks too: the
+  variable can make it run a program. A reader may name a protected file; a writer may not.
 - A ratified Makefile: the hook runs `make -n -B -k -f <file> MAKE=<a no-op> <targets>` in the cleaned environment
   above (plus `LC_ALL=C`) inside the line's 3 seconds, and reads every printed line as if typed in the folder make runs
   in, make's own messages too (they name nothing a shell runs, and nothing a recipe prints moves where lines are read).
