@@ -773,6 +773,11 @@ def make_acts(w, before, here, root, deadline, depth, blind, line=""):
         return consent(f"{w[0]} is not the GNU make on PATH ({make[0]}): what it runs is not read")
     if depth >= 3:
         return consent("a make inside a make inside a make: not read deeper")
+    tails = make_line_tails(ratified.parent, fp)
+    if tails:
+        file, n, text = tails[0]
+        return consent(f"{file}:{n} holds $(MAKE) beside another command ('{text[:60]}'): make runs such a line whole even "
+                       f"under -n, so the hook does not read this Makefile with make -n ({review})")
     try:
         return recipe_acts(make, ratified, Path(where), opts["targets"], shown, root, deadline, depth)
     except OutOfTime:
@@ -943,6 +948,41 @@ def line_changes(line, fingerprinted):
                "file (the Makefile or an include) before make reads it: the hook fingerprinted them before the line ran " \
                "(skills/station/SKILL.md, Make)"
     return None
+
+
+MAKE_REF = re.compile(r"[$][({]MAKE[)}]")
+MAKE_LINE_SAFE = {"true", ":", "for", "done", "fi", "esac", "[", "[[", "test", "exit"}  # the shell's grammar beside $(MAKE)
+
+
+def make_line_tails(folder, fp):
+    """[(file, line number, text)] of every recipe line in the ratified Makefile and its includes that holds $(MAKE)
+    beside a redirect or a command other than a make, a cd or the shell's grammar (QA-station-make-02 N5). make runs a
+    line holding $(MAKE) whole even under -n, with only the $(MAKE) word made a no-op here, so reading such a line
+    would run the rest of it: the hook asks instead of calling make -n on that Makefile."""
+    out, texts = [], [(f, station.read(folder, f) or "") for f in [fp["file"], *fp["includes"]]]
+    prefixes = {"\t"} | {m.group(1) for _, t in texts for _, ln in station.logical_lines(t)
+                         for m in [station.RECIPE_PREFIX.match(ln)] if m}
+    for file, text in texts:
+        for n, line in station.logical_lines(text):
+            if not MAKE_REF.search(line):
+                continue
+            if line[:1] in prefixes:
+                recipe = line[1:]
+            else:
+                m = station.TARGET.match(line)
+                if not m or ";" not in m.group(2):
+                    continue  # no recipe: make sets no recursive flag on it
+                recipe = m.group(2).split(";", 1)[1]
+            typed = MAKE_REF.sub("make", recipe.lstrip(" \t@+-"))
+            for seg in guard_push.segments(guard_push.data_only(typed)):
+                w = words(seg)
+                cmd = name(w[0]) if w else ""
+                redirect = any((m2 := REDIRECT.search(t)) and not (m2.group(1) or (seg[i + 1] if i + 1 < len(seg) else "&"))
+                               .startswith("&") for i, t in enumerate(seg))
+                if redirect or (w and cmd not in MAKES | CD_COMMANDS | MAKE_LINE_SAFE and not (cmd.isdigit() and len(w) == 1)):
+                    out.append((file, n, line.strip()))
+                    break
+    return out
 
 
 def submake():
@@ -1623,6 +1663,33 @@ def make_cases(tmp, ev, verdict, reason):
     got, why = pre("sed -i s/A=2/A=3/ local.mk && make all", cwd=tab)
     cases.append((got == "ask" and why.startswith("consent") and "local.mk" in why,
                   "D2 a line that rewrites an include before its make asks as consent, naming the include"))
+    tail = wire.build_fixture(Path(tmp) / "tail")  # QA-station-make-02 N5: make -n runs a $(MAKE) line whole
+    (tail / "keep").mkdir()
+    (tail / "lib").mkdir()
+    (tail / "lib" / "Makefile").write_text("all: ; @echo lib\n", encoding="utf-8")
+    (tail / "Makefile").write_text("hello: ; @echo hi\nsub: ; $(MAKE) -C lib all; rm -rf keep\n"
+                                   "quiet:\n\t@echo ${MAKE} >/dev/null; rm -rf keep\n", encoding="utf-8")
+    station.ratify(tail, yes=True)
+    for cmd in ("make sub", "make quiet", "make hello"):
+        got, why = pre(cmd, cwd=tail)
+        cases.append((got == "ask" and why.startswith("consent") and "$(MAKE)" in why and "Makefile:" in why
+                      and (tail / "keep").is_dir(),
+                      f"N5 a Makefile with a $(MAKE) line beside another command is not read with make -n: consent, and "
+                      f"keep/ stands ({why[:70]}): {cmd}"))
+    loops = wire.build_fixture(Path(tmp) / "loops")
+    (loops / "lib").mkdir()
+    (loops / "Makefile").write_text("hello: ; @echo hi\nup: ; cd lib && $(MAKE) -C .. hello\n"
+                                    "each:\n\t+if [ -d lib ]; then $(MAKE) hello; fi\n", encoding="utf-8")
+    station.ratify(loops, yes=True)
+    redir = wire.build_fixture(Path(tmp) / "redir")
+    (redir / "Makefile").write_text("hello: ; @echo hi\nlog: ; $(MAKE) hello > build.log\nok: ; $(MAKE) hello 2>&1\n", encoding="utf-8")
+    station.ratify(redir, yes=True)
+    got, why = pre("make hello", cwd=redir)
+    cases.append((got == "ask" and why.startswith("consent") and "Makefile:2" in why and not (redir / "build.log").exists(),
+                  f"N5 a $(MAKE) line with a redirect asks too: make -n would truncate its file ({why[:60]})"))
+    for cmd in ("make up", "make hello", "make each"):
+        cases.append((pre(cmd, cwd=loops)[0] == "allow",
+                      f"N5 a $(MAKE) line beside only a cd or the shell's grammar is still read with make -n: {cmd}"))
     nest = wire.build_fixture(Path(tmp) / "nest")  # N1: a writer that names the folder an include lives in
     (nest / "mk").mkdir()
     (nest / "Makefile").write_text("include mk/common.mk\nhello: ; @echo hi\n", encoding="utf-8")
