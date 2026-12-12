@@ -2078,6 +2078,13 @@ def qa3_cases(tmp, pre):
         got, why = pre(cmd, sid="w7", cwd=o)
         cases.append((got == "allow", f"W7 a $(MAKE) line alone in its .ONESHELL recipe, or beside an automatic variable, is "
                                       f"still read with make -n ({why[:60]}): {cmd} on {text.splitlines()[-1]!r}"))
+    (w / "sub").mkdir()
+    (w / "sub" / "Makefile").write_text("hello: ; @echo sub\n", encoding="utf-8")
+    asks(("sed -n 's/a/config.mk/p' evil.mk && make hello", "sed -n '/Makefile/p' evil.mk && make hello"),
+         "W9 a sed script naming a protected file asks, with no write sed_acts sees", "fingerprinted")
+    asks(("cp -r sub/. . && make hello", "cp -R sub/. . && make hello", "cp -a sub/. . && make hello",
+          "cp --recursive sub/. . && make hello"),
+         "W9 a recursive copy beside a make asks: it may write a Makefile it does not name", "fingerprinted")
     return cases
 
 
