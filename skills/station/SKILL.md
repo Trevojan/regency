@@ -161,12 +161,27 @@ overwrites. The written file is unratified: the Regent reviews it and ratifies i
   `MAKEFLAGS`, `MFLAGS`, `GNUMAKEFLAGS` or `MAKEFILES` in the hook's environment, a folder or word no script can know,
   or a make that is not the GNU make on `PATH`. Under `sudo` it also asks as `install`.
 - The hook fingerprints the Makefile before the line runs, so a make whose line could first change a fingerprinted file
-  (the Makefile or an include) asks as `consent` too: a redirect into one; any command but a reader (`cat`, `grep`,
-  `ls`, `echo`, `sed` without `-i` and the like) that names one, or a glob that matches one (`sed -i`, `cp`, `mv`, `ln`,
-  `tee`, `install` onto it); or a command that rewrites files without naming them (git's `checkout`, `switch`,
-  `restore`, `reset`, `stash`, `pull`, `merge`, `rebase`, `am`, `apply`, `cherry-pick` and `revert`; `patch`, `tar`
-  extracting, `unzip`, `rsync`, `cp -r`, `find -exec` or `-delete`). So does a make on a line that exports a variable
-  (`export`, `declare -x`, `typeset -x`, `set -a`, `set -o allexport`), as a variable set before it does.
+  (the Makefile or an include) asks as `consent` too. That is read by rule, not by a list of writers: beside the make,
+  every other command on the line, at any depth of `sh -c`, must be one of these, and anything else asks.
+  - A known reader: `cat`, `less`, `head`, `tail`, `grep`, `rg` without `--pre`, `ls`, `wc`, `diff`, `cmp`, `stat`, the
+    checksums, `echo`, `printf`, `test`, `[`, `true`, `pwd`, `cut`, `tr`, `jq` and the like; the shell's own grammar
+    and settings (`if`, `for`, `fi`, `done`, `exit`, `set` without `-a`); `find` with no action that runs or writes
+    (`-exec`, `-ok`, `-delete`, `-fprint`, `-fls`); git with a verb that reads or records (`status`, `diff`, `log`,
+    `show`, `blame`, `ls-files`, `grep`, `add`, `commit`) and no `--output`; `sed` with only its reading options (`-n`,
+    `-E`, `-r`, `-s`, `-u`, `-z`, `-e`; so no `-i` in any cluster and no `--in-place`) and a script that names no
+    fingerprinted file and writes or runs nothing (`w`, `W`, `e`); `awk` with only `-F` and `-v` and a program with no
+    `>`, `|`, `system` or `@load`. A `find` or `git` word, or a `sed` or `awk` option or file, holding `$` asks: it
+    may be any of these.
+  - A writer of only the files it names (`mkdir`, `touch`, `tee`, `cp` without `-r`, `mv`, `ln`, `install`, `rm`,
+    `rmdir`), when no word names a fingerprinted file or a folder on its path, no glob matches one, no word holds `$`,
+    and no `xargs` hands it words.
+  - A make, or a `cd` (the root rule above reads it).
+
+  So an interpreter given code (`python -c`, `node -e`, `perl`), a command none of these names (`npm test`,
+  `./configure`, `cmake`, `source`, `curl`), a git verb that rewrites the work tree (`checkout`, `pull`, `stash`, ...),
+  an archive (`tar`, `unzip`, `cpio`) or a recursive copy asks; so does a redirect into a fingerprinted file, or into a
+  word holding `$`; and so does a make on a line that exports a variable (`export`, `declare -x`, `typeset -x`, `set
+  -a`, `set -o allexport`), as a variable set before it does. A reader may name a fingerprinted file; a writer may not.
 - A ratified Makefile: the hook runs `make -n -B -k -f <file> MAKE=<a no-op> <targets>` in the cleaned environment
   above (plus `LC_ALL=C`) inside the line's 3 seconds, and reads every printed line as if typed in the folder make runs
   in, make's own messages too (they name nothing a shell runs, and nothing a recipe prints moves where lines are read).
