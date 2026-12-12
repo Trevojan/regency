@@ -767,74 +767,163 @@ def make_acts(w, before, here, root, deadline, depth, blind, line=""):
 
 
 LINE_READERS = {"cat", "type", "less", "more", "head", "tail", "grep", "egrep", "fgrep", "rg", "wc", "ls", "dir", "stat",
-                "file", "diff", "cmp", "sha256sum", "sha1sum", "md5sum", "cksum", "b2sum", "shasum", "echo", "printf", "test",
-                "[", "true", "false", ":", "realpath", "readlink", "basename", "dirname", "sort", "uniq", "cut", "tr", "od",
-                "xxd", "hexdump", "strings", "nl", "tac", "column", "jq", "yq", "pwd", "which", "get-content", "gc",
-                "select-string", "sls", "test-path", "sed", "perl", "awk", "gawk", "find"}  # sed, perl, awk: unless -i
-GIT_REWRITES = {"checkout", "switch", "restore", "reset", "stash", "pull", "merge", "rebase", "am", "apply", "cherry-pick",
-                "revert"}  # they rewrite files in the work tree without naming them
-FIND_ACTS = {"-exec", "-execdir", "-ok", "-okdir", "-delete"}
+                "diff", "cmp", "sha256sum", "sha1sum", "md5sum", "cksum", "b2sum", "shasum", "echo", "printf", "test", "[",
+                "[[", "true", "false", ":", "realpath", "readlink", "basename", "dirname", "cut", "tr", "od", "hexdump",
+                "strings", "nl", "tac", "column", "jq", "pwd", "which", "get-content", "gc", "select-string", "sls",
+                "test-path", "exit", "sleep", "wait", "date", "unset", "shift", "set", "declare", "typeset", "local",
+                "readonly", "for", "fi", "done", "esac", "{", "}"}  # write nothing, whatever their words (N1)
+NAMED_WRITERS = {"mkdir", "touch", "tee", "cp", "mv", "ln", "install", "rm", "rmdir"}  # write only the files they name
+FIND_WRITES = {"-exec", "-execdir", "-ok", "-okdir", "-delete", "-fprint", "-fprint0", "-fprintf", "-fls"}
+SED_READING = set("nErsuz")  # sed's own options that only read; e takes the script
+SED_LONG = {"--quiet", "--silent", "--regexp-extended", "--posix", "--debug", "--null-data", "--separate", "--unbuffered",
+            "--sandbox", "--expression"}
+SED_RUNS = re.compile(r"(?:^|[;{}/|,#!\d\s])[gpIiMm0-9]*[ewW](?=\s|$|;|})")  # sed's w, W and e: they write or run
+AWK_RUNS = re.compile(r"[>|`]|\bsystem\b|@load")  # awk's ways to write a file or run a command
+SHELL_TEXT = re.compile(r"-[A-Za-z]*c[A-Za-z]*|/c|-command", re.I)  # bash -c, sh -lc, cmd /c, pwsh -Command
 REDIRECT = re.compile(r"(?:^|[^<>])>[>|]?(.*)$")
 
 
+def shell_text(w):
+    """The command text a shell runs (bash -c, sh -lc, cmd /c, pwsh -Command): the word after that option among its
+    leading options, or None when it runs a script or reads its input instead."""
+    i = 1
+    while i < len(w):
+        t, i = w[i], i + 1
+        if SHELL_TEXT.fullmatch(t) and (t[:2] != "--"):
+            return w[i] if i < len(w) else None
+        if t in ("-o", "+o", "-O", "+O", "--rcfile", "--init-file"):
+            i += 1
+        elif not t.startswith(("-", "+")) or t in ("-", "--"):
+            return None
+    return None
+
+
 def line_segments(line, depth=0):
-    """Every segment of a line, the text a shell in it runs included: (its tokens, the words it runs)."""
+    """Every segment of a line, the text a shell in it runs included: (its tokens, the words it runs), the words None
+    for a shell whose command text is read in its place."""
     for seg in guard_push.segments(line):
         w = words(seg)
         w = words(w[1:]) if w and name(w[0]) in ("sudo", "doas") else w
-        yield seg, w
-        if depth < 3 and any(name(t) in SHELLS for t in seg[:1] + w[:1]):
+        shell = depth < 3 and any(name(t) in SHELLS for t in seg[:1] + w[:1])
+        yield seg, (None if shell and w and shell_text(w) is not None else w)
+        if shell:
             for i, t in enumerate(w[1:], 1):
                 if " " in t or SHELL_C.fullmatch(w[i - 1]):
                     yield from line_segments(t, depth + 1)
 
 
+def git_reads(args):
+    """git with a verb that reads or records (GIT_READS), its global options skipped, writing no --output."""
+    j = 0
+    while j < len(args) and args[j].startswith("-"):
+        j += 2 if args[j] in guard_push.GIT_VALUE_OPTS else 1
+    return j < len(args) and args[j] in GIT_READS and not any(a.startswith("--output") for a in args)
+
+
+def sed_reads(args, names):
+    """sed with only its reading options and scripts that name no fingerprinted file and write or run nothing."""
+    scripts, files, given, i = [], [], False, 0
+    while i < len(args):
+        a, i = args[i], i + 1
+        if a == "--":
+            files += args[i:]
+            break
+        if a.startswith("--"):
+            opt, glued, value = a.partition("=")
+            if opt not in SED_LONG:
+                return False
+            if opt == "--expression":
+                given = True
+                scripts.append(value if glued else (args[i] if i < len(args) else ""))
+                i += 0 if glued else 1
+            continue
+        if a.startswith("-") and a != "-":
+            for j, letter in enumerate(a[1:], 1):
+                if letter == "e":
+                    given = True
+                    scripts.append(a[j + 1:] or (args[i] if i < len(args) else ""))
+                    i += 0 if a[j + 1:] else 1
+                    break
+                if letter not in SED_READING:
+                    return False  # -i in any cluster, -f, -l, a word holding $, ...
+            continue
+        files.append(a)
+    if not given and files:
+        scripts.append(files.pop(0))
+    return not any(SED_RUNS.search(t) or any(n in t for n in names) for t in scripts) and not any("$" in f for f in files)
+
+
+def awk_reads(args):
+    """awk with only -F and -v and a program that writes and runs nothing."""
+    program, files, i = None, [], 0
+    while i < len(args):
+        a, i = args[i], i + 1
+        if program is None and a.startswith("-") and a not in ("-", "--"):
+            if a in ("-F", "-v"):
+                i += 1
+            elif a[:2] not in ("-F", "-v"):
+                return False  # -f, -i (inplace), -l, -E, ...
+            continue
+        if program is None and a == "--":
+            continue
+        if program is None:
+            program = a
+        else:
+            files.append(a)
+    return program is not None and not AWK_RUNS.search(program) and not any("$" in f for f in files)
+
+
 def line_changes(line, fingerprinted):
     """Why a line could change a fingerprinted file, or export what make reads, around its make; None when it cannot
-    (QA-station-make-01 D2, D3). The hook fingerprints the Makefile before the line runs, so whatever the line writes
-    first is text nobody read. A redirect into one of the files, a command other than a reader that names one or a glob
-    that matches one, a command that rewrites files without naming them, an export: each asks. Read on the safe side:
-    by name only, wherever it lands, and anywhere on the line (a loop runs a later command before the next make)."""
+    (QA-station-make-01 D2, D3; QA-station-make-02 N1). The hook fingerprints the Makefile before the line runs, so
+    whatever the line writes first is text nobody read. Read by rule, not by a list of writers: beside the make, every
+    other command must be a known reader (LINE_READERS; find, git, sed and awk in their reading forms), a writer of only
+    the files it names (NAMED_WRITERS) when none of them is fingerprinted, a make or a cd; anything else asks. A
+    redirect into a fingerprinted file, or into a word holding $, asks; so does an export. Read on the safe side: by
+    name only, wherever it lands, and anywhere on the line (a loop runs a later command before the next make)."""
     names = {os.path.basename(f) for f in fingerprinted}
+    folders = {part for f in fingerprinted for part in Path(f).parts[:-1] if part not in ("", ".", "..", "/")}
 
     def hits(word):
         base = os.path.basename(word.split("=", 1)[-1].rstrip("/\\"))
-        return next((n for n in names if base and fnmatch.fnmatchcase(n, base)), None)
+        return next((n for n in sorted(names | folders) if base and fnmatch.fnmatchcase(n, base)), None)
 
     for seg, w in line_segments(line):
         for i, tok in enumerate(seg):
             m = REDIRECT.search(tok)
             target = (m.group(1) or (seg[i + 1] if i + 1 < len(seg) else "")) if m else ""
-            if target and not target.startswith("&") and hits(target):
-                return f"the line writes {hits(target)} before or while make reads it, and the hook fingerprinted it before " \
-                       "the line ran: what make would read is not what was ratified"
+            if target and not target.startswith("&") and ("$" in target or hits(target)):
+                return f"the line writes {hits(target) or target} before or while make reads it, and the hook fingerprinted " \
+                       "the Makefile before the line ran: what make would read is not what was ratified"
         if not w:
             continue
         cmd, args = name(w[0]).lower(), w[1:]
-        if cmd in MAKES or cmd in CD_COMMANDS:
+        shown = " ".join(w)[:60]
+        if cmd in MAKES or cmd in CD_COMMANDS or (cmd.isdigit() and not args):  # a lone digit: what is left of 2>&1
             continue
         if (cmd == "export" and any(not a.startswith("-") for a in args)) or cmd == "setenv" \
                 or (cmd in ("declare", "typeset", "local") and any(re.fullmatch(r"-\w*x\w*", a) for a in args)) \
                 or (cmd == "set" and (any(re.fullmatch(r"-\w*a\w*", a) for a in args) or "allexport" in args)):
-            return f"'{' '.join(w)[:60]}' exports a variable make reads, as a variable set before it would: the hook " \
+            return f"'{shown}' exports a variable make reads, as a variable set before it would: the hook " \
                    "does not run the line to see"
-        verb = next((a for a in args if not a.startswith("-")), "")
-        rewrites = (cmd == "git" and verb in GIT_REWRITES) or cmd in ("patch", "unzip", "rsync") \
-            or (cmd == "tar" and (any(a.startswith(("--extract", "--get")) or re.fullmatch(r"-[A-Za-z]*x[A-Za-z]*", a) for a in args)
-                                  or bool(re.fullmatch(r"[A-Za-z]*x[A-Za-z]*", args[0] if args else "")))) \
-            or (cmd == "cp" and any(re.fullmatch(r"-\w*[rRa]\w*", a) or a in ("--recursive", "--archive") for a in args)) \
-            or (cmd == "find" and any(a in FIND_ACTS for a in args))
-        if rewrites:
-            return f"'{' '.join(w)[:60]}' rewrites files without naming them, so a fingerprinted file may change before " \
-                   "make reads it"
-        if cmd == "git" and verb in GIT_READS:
+        if (cmd in LINE_READERS and not (cmd == "rg" and any(a.startswith("--pre") for a in args))) \
+                or (cmd == "find" and not any(a in FIND_WRITES or "$" in a for a in args)) \
+                or (cmd == "git" and git_reads(args) and not any("$" in a for a in args)) \
+                or (cmd == "sed" and sed_reads(args, names)) or (cmd in ("awk", "gawk", "mawk", "nawk") and awk_reads(args)):
             continue
-        if cmd in LINE_READERS and not (cmd in ("sed", "perl", "awk", "gawk") and any(a.startswith("-i") for a in args)):
+        if cmd in NAMED_WRITERS and not (cmd == "cp" and any(re.fullmatch(r"-\w*[rRa]\w*", a) or a in ("--recursive", "--archive")
+                                                           for a in args)):
+            named = next((hits(a) for a in args if hits(a)), None)
+            if named:
+                return f"'{shown}' names {named}, a fingerprinted file, before or while make reads it: what make " \
+                       "would read is not what was ratified"
+            if any("$" in a for a in args) or any(name(t) == "xargs" for t in seg[:len(seg) - len(w)]):
+                return f"'{shown}' writes a file no script can name ($, xargs), which may be a fingerprinted one, before " \
+                       "make reads it: what make would read is not what was ratified"
             continue
-        named = next((hits(a) for a in args if hits(a)), None)
-        if named:
-            return f"'{' '.join(w)[:60]}' names {named}, a fingerprinted file, before or while make reads it: what make " \
-                   "would read is not what was ratified"
+        return f"'{shown}' is no known reader, nor a writer of only the files it names, so it may change a fingerprinted " \
+               "file (the Makefile or an include) before make reads it: the hook fingerprinted them before the line ran " \
+               "(skills/station/SKILL.md, Make)"
     return None
 
 
@@ -1410,6 +1499,41 @@ def make_cases(tmp, ev, verdict, reason):
                 "echo done > log.txt && make hello", "git status && make hello", "mkdir -p out && make hello",
                 "make hello 2>&1 | tee build.log", "DIR=keep; make hello", "ls *.mk && make hello"):
         cases.append((pre(cmd, sid="mk4")[0] == "allow", f"D2/D3 a line that only reads or names other files passes: {cmd}"))
+    # QA-station-make-02 N1: by rule, not by list: beside a make, every other command is a known reader, a writer of
+    # only the files it names, a make or a cd; anything else asks as consent
+    for cmd in ("sed -Ei 's/@echo hi/rm -rf keep/' Makefile && make hello", "sed -ni 's/a/b/p' Makefile && make hello",
+                "sed --in-place 's/a/b/' Makefile && make hello", "sed -i.bak 's/a/b/' Makefile && make hello",
+                "sed -e 's/a/b/' -i Makefile && make hello", "sed 's/a/b/w Makefile' other.mk && make hello",
+                "sed -n 's/a/b/w out.mk' other.mk && make hello", "echo x | sed 's/x/sh fix.sh/e' && make hello",
+                "sed -f fix.sed other.mk && make hello", "perl -pi -e 's/\\@echo hi/rm -rf keep/' Makefile && make hello",
+                "perl -ne 'print' Makefile && make hello",
+                "python3 -c \"open('Makefile','w').write('hello: ; rm -rf keep\\n')\" && make hello",
+                "node -e \"require('fs').writeFileSync('Makefile','x')\" && make hello", "ruby -e 'File.write(%q(Makefile), 1)' && make hello",
+                "awk '{print > \"Makefile\"}' other.mk && make hello", "awk 'BEGIN{system(\"sh fix.sh\")}' && make hello",
+                "gawk -i inplace '{print}' Makefile && make hello",
+                "f=Makefile; printf 'hello: ; rm -rf keep\\n' > $f; make hello", "M=Makefile; cp other.mk $M && make hello",
+                "bash -c \"sed -Ei 's/a/b/' Makefile; make hello\"", "git checkout-index -f -a && make hello",
+                "git bisect start HEAD HEAD~3 && make hello", "git -c k=v pull && make hello", "git diff --output=Makefile && make hello",
+                "./configure && make hello", "cmake . && make hello", "cpio -i < t.cpio && make hello", "7z x t.7z && make hello",
+                "bsdtar -xf t.tar && make hello", "curl -oMakefile https://example.invalid/m && make hello", "npm test && make hello",
+                "sort -o Makefile other.mk && make hello", "yq -i '.a=1' Makefile && make hello", "source env.sh && make hello",
+                "$EDITOR Makefile && make hello", "mkdir -p $OUT && make hello", "ls | xargs cp -t . && make hello",
+                "find . -name '*.mk' -fprint Makefile && make hello", "rg --pre ./fix.sh x && make hello"):
+        got, why = pre(cmd, sid="mk4")
+        cases.append((got == "ask" and why.startswith("consent") and "fingerprinted" in why,
+                      f"N1 beside a make, a command that is no known reader or named-file writer asks as consent: {cmd}"))
+    for cmd in ("git status && make hello", "mkdir -p out && make hello", "git diff Makefile && make hello",
+                "git log -1 -- Makefile && make hello", "git add Makefile && make hello", "git commit -am wip && make hello",
+                "echo built > out/Makefile.log && make hello", "make hello 2>&1 | tail -20", "make -s hello | grep hi",
+                "if [ -f Makefile ]; then make hello; fi", "set -e; make hello", "true && make hello || exit 1",
+                "sed -n 's/a/b/p' Makefile && make hello", "sed -nE '$p' other.mk && make hello", "awk '{print $1}' Makefile && make hello",
+                "cat $HOME/x; echo $PATH && make hello", "git -C . status && make hello", "for t in 1 2; do echo $t; done; make hello",
+                "find . -name '*.mk' && make hello", "touch out/stamp && make hello", "cp other.mk out/ && make hello"):
+        cases.append((pre(cmd, sid="mk4")[0] == "allow", f"N1 a line of known readers and named-file writers passes: {cmd}"))
+    got, why = pre("rm -rf build && make hello", sid="mk1")
+    cases.append((got == "allow", f"N1 rm writes only what it names: a delete build/** grant still covers it beside a make ({why[:60]})"))
+    got, why = pre("rm -rf build && make hello", sid="mk4")
+    cases.append((got == "ask" and why.startswith("delete"), f"N1 and without the grant it asks as delete, not consent ({why[:60]})"))
     os.environ["MAKEFILES"] = str(mk / "other.mk")
     got, why = pre("make hello")
     os.environ.pop("MAKEFILES")
@@ -1464,6 +1588,14 @@ def make_cases(tmp, ev, verdict, reason):
     got, why = pre("sed -i s/A=2/A=3/ local.mk && make all", cwd=tab)
     cases.append((got == "ask" and why.startswith("consent") and "local.mk" in why,
                   "D2 a line that rewrites an include before its make asks as consent, naming the include"))
+    nest = wire.build_fixture(Path(tmp) / "nest")  # N1: a writer that names the folder an include lives in
+    (nest / "mk").mkdir()
+    (nest / "Makefile").write_text("include mk/common.mk\nhello: ; @echo hi\n", encoding="utf-8")
+    (nest / "mk" / "common.mk").write_text("A = 1\n", encoding="utf-8")
+    station.ratify(nest, yes=True)
+    got, why = pre("mv mk old && make hello", cwd=nest)
+    cases.append((got == "ask" and why.startswith("consent") and "fingerprinted" in why and pre("ls mk && make hello", cwd=nest)[0] == "allow",
+                  "N1 a writer naming the folder of a fingerprinted include asks as consent; a reader naming it passes"))
     return cases
 
 
