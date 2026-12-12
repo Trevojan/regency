@@ -131,8 +131,9 @@ whole even under `-n`, so on a Makefile with a `$(MAKE)` line beside another com
 consent. A make under `find -exec`
 (directly, after `env`, or in a shell's `-c` text, a `--` skipped) or `xargs` asks as consent whatever its words, and
 the find's own acts are still read. Beside a make, every other command on the line, an `eval`'s text read as the line it
-joins into, must be a known reader, a writer of only the files it names (none of them fingerprinted), a make or a `cd`;
-anything else asks as consent, since the hook fingerprints before the line runs. A target that asks a second time in a
+joins into, must be a known reader, a writer of only the files it names (none of them fingerprinted, nor a
+`GNUmakefile`, `makefile` or `Makefile`, which make would read in place of the one ratified), a make or a `cd`; anything
+else asks as consent, since the hook fingerprints before the line runs. A target that asks a second time in a
 session carries the Judge's proposal (session state `make`). Which words
 make it ask, and the limits, are in `skills/station/SKILL.md`, "Make".
 
