@@ -348,7 +348,8 @@ Every message of the Regent opens a pass. The hook:
    ratified, any `push` row first; a message that opens with `ratify makefile` records the Makefile fingerprint of
    the event's repository instead (`station.ratify`), naming the file, its includes, the fingerprint's first 12
    characters and how many lines run while make reads it; a dynamic include, an `$(eval` whose text is not a
-   literal assignment, a `$(file <` or a `load` is never ratified;
+   literal assignment, a `$(file <`, a `$(call` of `eval`, `file` or a name not written out, or a `load` is
+   never ratified;
 3. otherwise, for a message of 80 characters or fewer that opens with a verb, adds one line:
    `Regent verb 'prossiga' = work the whole queue -> /regency:proceed (conventions §9)`.
 

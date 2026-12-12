@@ -104,9 +104,11 @@ Makefile before any make call that reads it: SHA-256 over its bytes and over eve
 `sinclude` line names literally, followed into those files. A line led by a tab or by the `.RECIPEPREFIX` character
 counts too: outside a rule make reads it as a directive, and one file fingerprinted too many is the safe side. An
 include whose name holds `$`, a glob or `~`; an `$(eval …)` whose text is not a literal assignment (a variable's name
-written out, an assignment operator, and a value that references nothing but `$(shell …)` and `$$`), since what it builds
-no fingerprint holds; any `$(file <…)`, which reads text make may then evaluate; and a `load` or `-load` (native code
-make loads while it reads) cannot be fingerprinted: the Makefile cannot be ratified and reads `FAIL makefile`.
+written out, an assignment operator, and a value that references nothing but `$(shell …)` and `$$`), since what it
+builds no fingerprint holds; any `$(file <…)`, which reads text make may then evaluate; a `$(call …)` whose first
+argument is not a name written out, or names `eval` or `file`, since make's `call` runs a built-in function of that name
+on text no fingerprint holds; and a `load` or `-load` (native code make loads while it reads) cannot be fingerprinted:
+the Makefile cannot be ratified and reads `FAIL makefile`.
 
 - The record lives outside the repository, beside the Judge's: `~/.claude/regency/station.json`, one entry per
   repository's absolute path: `{file, sha256, includes, by, on}`. A fresh machine or a cloud session has no entry, so
@@ -117,7 +119,9 @@ make loads while it reads) cannot be fingerprinted: the Makefile cannot be ratif
 - Only the Regent ratifies: the verb `ratify makefile` (conventions §9), or the Regent's yes to `station.py ratify
   --yes`, which `hook-hazard.py` asks for as `consent` and no grant covers. `station.py ratify` without `--yes` is the
   review: the file, its includes, the fingerprint, the targets, and every line that runs while make reads
-  (`$(shell`, `!=`, `$(file`, `$(eval`, `load`, a `+` recipe, `$(MAKE)`), read as text without calling make.
+  (`$(shell`, `!=`, `$(file`, `$(eval`, a `$(call` of `shell` or `guile`, `load`, a `+` recipe, `$(MAKE)`), read as
+  text without calling make. A `!=` line is named with what it does: its command runs while make parses, and its output
+  is kept as make text, expanded wherever the variable is used, so a `$(shell …)` in a file it reads runs then.
 - The store is protected as the grant stores are (`library/judge.md` §6).
 
 **Every make call** runs with `MAKEFLAGS`, `MFLAGS`, `GNUMAKEFLAGS` and `MAKEFILES` removed from the environment, with
@@ -129,7 +133,7 @@ make loads while it reads) cannot be fingerprinted: the Makefile cannot be ratif
 | Item | OK | WARN | FAIL |
 |---|---|---|---|
 | `make` | GNU make on PATH, its version | — | — |
-| `makefile` | found, every include literal | — | a dynamic include, an `$(eval` or `$(file <` it cannot hold, or a `load` |
+| `makefile` | found, every include literal | — | a dynamic include, an `$(eval`, `$(file <` or `$(call` it cannot hold, or a `load` |
 | `ratified` | fingerprint equals the record | — | unratified or STALE: the Regent ratifies |
 | `make-gate` | a `gate` target with prerequisites | no `gate` target | — |
 
@@ -239,7 +243,9 @@ ratified like any other.
 
 Limits, stated: the ratification stops at the Makefile and its literal includes, as mise trust stops at its config;
 what a recipe calls is not fingerprinted. A rule that remakes an included file and restarts make is not followed.
-A relative include is read from the repository root; make's search of its include directories is not.
+A relative include is read from the repository root; make's search of its include directories is not. What a `!=`
+command reads (a `VERSION` file, git's output) is not fingerprinted, though its output is expanded as make text: the
+review names the line and says so, and the Regent reads what that command reads before ratifying.
 
 ## Exit codes
 
