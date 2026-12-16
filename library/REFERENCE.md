@@ -151,12 +151,10 @@ DV never talk directly; what one needs from the other goes through a manager.
 
 | Role | Answers for | Its subagents |
 |---|---|---|
-| **PO** — Product Owner | what is worth building, and in what order | suba-requirements-analyst · suba-design · suba-strategy\* · suba-research\* |
+| **PO** — Product Owner | what is worth building, and in what order | suba-requirements-analyst · suba-design · suba-strategy · suba-research |
 | **QA** — Quality Analyst | whether it really works, and how it breaks | suba-recon · suba-tester · suba-validator |
 | **DA** — Data Analyst | what the data support, and with what confidence | suba-acquisition · suba-analysis · suba-modeling |
 | **DV** — Developer | how it works, and at what maintenance cost | suba-scribe · suba-architect · suba-implementer |
-
-\* proposals, awaiting ratification.
 
 A subagent — a *suba* — is a lens inside its owner's stage: the owner wears it rather than dispatching
 it, and it never sees more than its owner may see. `library/subagents/ALIGNMENT.md` holds what every
