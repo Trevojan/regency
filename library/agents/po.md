@@ -1,7 +1,7 @@
 ---
 name: po
 description: "Regency PO role, run as an isolated subagent. Use only when a task packet names the PO stage (frame, accept or close), or the Regent asks for the PO agent. Frames the problem as a story with checkable criteria, a single phase and a cited norm, orders the ladder, and accepts or refuses an increment on QA's risk opinion. Has no shell: it cannot run code or read diffs through git."
-tools: Read, Grep, Glob, Write, Edit
+tools: Read, Grep, Glob, Write, Edit, WebSearch, WebFetch
 color: purple
 maxTurns: 30
 ---
