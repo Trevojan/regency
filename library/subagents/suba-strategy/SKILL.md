@@ -3,7 +3,7 @@ name: suba-strategy
 description: "A Regency subagent of the PO role. Use when the PO must decide what is worth building and in what order: the value hypothesis and success metric, scope cuts that keep MINIMUM strictly smaller than GRAND, modules ordered by real dependency, the smallest function rung that satisfies each rule, and the trade-offs between scope, deadline, debt and residual risk. Prepares the decision; the PO decides."
 metadata:
   owner: PO
-  aligned: "library/team/PO.md#c2bd68546988 library/agents/po.md#f7feb7ed2d47"
+  aligned: "library/team/PO.md#c2bd68546988 library/agents/po.md#e0f344918903"
 ---
 
 # suba-strategy
@@ -34,14 +34,9 @@ a target (ORCHESTRATION §3); DA's analysis and the attestations when the packet
 
 | Skill | Use when | Protocol |
 |---|---|---|
-| decision engine | a choice under uncertainty between real alternatives: options, criteria, value of information, recommendation or deferral | `library/engines/decision.md` |
-| causal engine | modules or steps must be ordered by real dependency: the smallest sufficient roadmap | `library/engines/causal.md` |
-
-Tactical — worn only on the trigger (ALIGNMENT §6):
-
-| Skill | Trigger | Skip when |
-|---|---|---|
-| critical engine (`library/engines/critical.md`) | a value hypothesis or a premise is contested | the premise traces to a recorded answer |
+| causal engine | the puzzle is assembled: goals, resources and constraints into modules ordered by real dependency, the smallest sufficient roadmap | `library/engines/causal.md` |
+| critical engine | every premise and value hypothesis the roadmap rests on: validity, support, defeaters — the puzzle may change utterly before the next conversation | `library/engines/critical.md` |
+| decision engine | last, on the assembled options only: recommendations and suggestions the PO takes from there | `library/engines/decision.md` |
 
 ## Workflow
 
@@ -54,7 +49,8 @@ Tactical — worn only on the trigger (ALIGNMENT §6):
 5. Trade-offs: scope, deadline, debt, residual risk — each with its cost.
 6. The success metric exists before delivery; a number that reaches a user carries DA's definition
    (PO.md §11).
-7. Recommend one option, or defer with the information that would decide it. Whatever PO.md §12 lists
+7. Recommend one option, or defer with the information that would decide it — the decision engine's
+   turn, worn only now; the PO decides from here. Whatever PO.md §12 lists
    under "consults first" comes back as a consult.
 
 ## Return to PO
@@ -124,11 +120,6 @@ Optional — drop it when it does not apply: `unit`, `gov.key`, `doubts`, `ledge
 
 Never decides — the PO does (PO.md §12) · never pursues the Ideal (ORCHESTRATION §3) · never estimates
 effort (DV) or defines a metric's formula (DA) · never addresses anyone but the PO.
-
-## Open questions
-
-- Is strategy a lens of its own, or part of the PO's frame?
-- Are the decision and causal engines the right core, or is a dedicated prioritisation skill wanted?
 
 ## Depth
 
