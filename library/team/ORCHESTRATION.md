@@ -332,6 +332,7 @@ The human does not review the code. The human reviews the packet:
 - the gate result
 - the F3 manifest diff, normally empty and noisy when it is not
 - the QA's risk opinion
+- where the pass spent its time and tokens, per role (`python scripts/hook-journal.py --stages <unit>`)
 - the diff, read last and selectively
 
 When the packet is trustworthy, most tasks are approved on the first four items.

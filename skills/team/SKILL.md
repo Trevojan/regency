@@ -225,7 +225,9 @@ four items:
 2. the gate result
 3. the surface diff — usually empty, and loud when not
 4. QA's risk opinion
-5. the diff itself, last
+5. where the pass spent its time: `python scripts/hook-journal.py --stages <unit>`, the per-role lines (minutes,
+   tokens in and out); a stage with no figure says so, never a guess
+6. the diff itself, last
 
 Then stop. The human reviews. Only after the human approves does Close run, producing
 the commit or commits (the DV decides how many), each carrying the fully-qualified task id in its

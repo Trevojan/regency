@@ -41,7 +41,7 @@ journal, which records and never blocks. Doctor fails if a `Stop` hook appears.
 | `PostToolUse` | `AskUserQuestion` | `hook-judge.py` | recorder | records the grant of each Judge question the Regent answered with a scope (R15) |
 | `PreToolUse` | `AskUserQuestion` | `hook-elicit.py` | guard | `deny` an elicitation question (its header with the engine's current wording, or with only labels of its options) already answered under unchanged upstream values, blocked, not applicable, worded, optioned or multi-selected otherwise than the engine renders it, or sent with its answers filled in (`library/elicitation.md` §5) |
 | `PostToolUse` | `AskUserQuestion` | `hook-elicit.py` | recorder | each answer to an elicitation question that reaches the hook goes to `elicit.record_answer`, the one way a value becomes confirmed; one context line |
-| `PostToolUse`, `SubagentStart`, `SubagentStop`, `TaskCreated`, `TaskCompleted`, `PreCompact`, `SessionEnd` | as wired | `hook-journal.py` | recorder (async) | none: appends one checkpoint line |
+| `PostToolUse`, `SubagentStart`, `SubagentStop`, `TaskCreated`, `TaskCompleted`, `PreCompact`, `SessionEnd` | as wired | `hook-journal.py` | recorder (async) | none: appends one checkpoint line; a subagent's start or stop also appends one stage line |
 | `SubagentStart` | — | `hook-gov.py` | recorder | one governance slice line for a regency role or `suba-` (§3) |
 | `PostToolUse` | `Agent\|Task` | `hook-gov.py` | recorder | routes the returned packet: G1 → ledger, G2/G3 → Regent; a role packet dispatched with a `Stage:` line is also checked against its return shape, and every suba envelope in it against its contract (`scripts/returns.py`); one context line |
 | `SessionEnd` | — | `hook-shortcuts.py` | recorder | none: rewrites the generated state block of `.shortcuts/README.md` when the state moved (R7.3) |
@@ -291,6 +291,16 @@ trim waits (R4.5). The governance files take the same lock around each read and 
 Keys follow the OpenTelemetry GenAI semantic conventions so the file can be shipped to an OTel backend
 as is. `python scripts/hook-journal.py --tail 20` prints the last lines.
 
+**Stages** (issue #2, Sleepy Runs). Each `SubagentStart` and `SubagentStop` also goes to `<virtual>/stages.jsonl`,
+trimmed only past 5000 lines, so a whole pass keeps where its time went after the journal has trimmed it away. At
+`SubagentStop` the line carries the unit its prompt names (the first unit id in the subagent's first message) and the
+tokens its own transcript (`agent_transcript_path`) reports: `gen_ai.usage.input_tokens`, `output_tokens`,
+`cache_read.input_tokens`, `cache_creation.input_tokens`, each message counted once. A transcript that cannot be read,
+or one over 64 MiB, leaves the tokens out; no figure is ever a guessed zero. `python scripts/hook-journal.py --stages
+[unit]` pairs each start with its stop by agent id and prints one row per subagent (role, unit, start, minutes,
+tokens in and out), then the totals per role; a unit filters by whole id levels (`M03` takes `M03.S02.T04`). The main
+session's own turns are not subagents and are not timed here.
+
 ### Governance — `hook-gov.py` (engine: `scripts/gov.py`)
 
 After Jan Kooiman (*Modern Governance*, 1993, ed.; *Governing as Governance*, 2003). Every packet a role or
@@ -400,6 +410,7 @@ fails open on a surface becomes visible (R11.11; `library/health.md` §6).
 | `<virtual>/index.sqlite` — `elicit_*` | elicit (`elicit.py`, through `hook-elicit.py` for the Regent's answers) | `elicit.py`, `hook-elicit.py`, `analytics.py triage --from-elicit` | the same file (R12: one store) |
 | `.shortcuts/README.md` state block | shortcuts (`SessionEnd`, handoff) | every returning agent | project |
 | `<virtual>/checkpoints.jsonl` | journal | resume, handoff, `health.py hooks` | project |
+| `<virtual>/stages.jsonl` | journal (subagent start and stop, trimmed past 5000 lines) | `hook-journal.py --stages`, the review packet | project |
 | `<virtual>/gov-queue.jsonl` | gov | `gov.py queue`, `gov.py fit`, the Regent | project |
 | `<virtual>/gov-keys.json` | gov (per-key aggregate, not trimmed with the queue) | `gov.py recur`, the Regent | project |
 | `<virtual>/returns.jsonl` | gov (one line per suba envelope, metadata only, trimmed to 500) | `returns.py show`, the Regent | project |
@@ -416,7 +427,7 @@ fails open on a surface becomes visible (R11.11; `library/health.md` §6).
 | `<state>/packs/tree-<key>.json` | `hook-packs.py` (fingerprint cache) | `hook-packs.py` | machine, outside any repository |
 | `<state>/packs/data/<pack>/` | a pack's own hooks (`${CLAUDE_PLUGIN_DATA}`) | the same pack | machine, outside any repository |
 
-`<virtual>` is `<guidelines>/.shortcuts/.virtual/`. `checkpoints.jsonl` and the governance files are tracked
+`<virtual>` is `<guidelines>/.shortcuts/.virtual/`. `checkpoints.jsonl`, `stages.jsonl` and the governance files are tracked
 in git with the ledger (R5.3), and a project's ignore rules leave the journal tracked: this section is where that
 rule lives, and a project's ignore file points here. The journal is written for every session, so it is nobody's
 work: `/regency:arrange-cycle-commit` commits it last and alone without asking, and `vp.py trace` and
