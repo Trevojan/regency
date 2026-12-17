@@ -153,7 +153,10 @@ the Regent's merge of `testing` into `main` (done 2026-10-29).
   only at a repository-root guidelines folder (14 here, was 400 in a fresh clone).
 - [Issue #2, "Team's Sleepy Runs"](https://github.com/Trevojan/regency/issues/2) (the Regent, 2026-11-05): at work, a
   team pass spent about 2 h on framing and challenge loops before any code, when the user wanted build first, review
-  after. The issue proposes reviewing behaviour on multiple parallel runs, with many concurring models.
+  after. The issue proposes reviewing behaviour on multiple parallel runs, with many concurring models. Its first
+  step, measuring, is built on `cloud` (2026-12-17, in review): each subagent's minutes and tokens kept per pass in
+  `stages.jsonl` and shown in the review packet (`hook-journal.py --stages <unit>`). Changing the pass waits for the
+  numbers.
 - `install-agents.py`, `install-rules.py` and `install-automode.py` ignore an unknown flag, so `--help` runs the
   install (it did on 2026-11-06, for the role agents). Fixed on `cloud` (2026-12-09, in review): `--help` prints the
   usage; an unknown argument or a bare `--dest` exits 2 and writes nothing.
