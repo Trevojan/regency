@@ -18,7 +18,9 @@ Either way the Regent's own terminal and GitHub Desktop never see it, nothing go
 pre-push slot), and the setting follows that session's shells into every repository they touch, however they get there.
 
   SessionStart   writes both, and rewrites them when the plugin moved or git changed. It merges into the settings file and
-                 never takes a GIT_CONFIG_* another tool set; one context line when it wrote them or could not.
+                 never takes a GIT_CONFIG_* another tool set: beside a GIT_CONFIG_COUNT of someone else's (a cloud session's
+                 git proxy) it uses GIT_CONFIG_PARAMETERS, once git has said it reads both. One context line when it
+                 wrote them or could not.
   --pre-push     what the hook runs when main or master is among the refs. A push onto one needs a `push` grant for that
                  branch; deleting one never passes; a forced update also needs a `history **` grant. Any failure refuses.
                  A shell with neither session variable is no agent's: it passes.
@@ -59,8 +61,10 @@ SESSION_VARS = ("CLAUDE_CODE_SESSION_ID", "CLAUDECODE")
 ENV_COUNT, ENV_KEY, ENV_VALUE = "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0"
 ENV_KEY_1, ENV_VALUE_1 = "GIT_CONFIG_KEY_1", "GIT_CONFIG_VALUE_1"
 ENV_NAMES = (ENV_COUNT, ENV_KEY, ENV_VALUE, ENV_KEY_1, ENV_VALUE_1)
+ENV_BESIDE = "GIT_CONFIG_PARAMETERS"  # what `git -c` hands its children: git reads it beside a GIT_CONFIG_COUNT
 EVENT_KEY, COMMAND_KEY, PATH_KEY = "hook.regency.event", "hook.regency.command", "core.hooksPath"
 OURS = {("2", EVENT_KEY), ("1", PATH_KEY)}
+OURS_BESIDE = re.compile(rf"'{re.escape(EVENT_KEY)}'='pre-push' .*|'{re.escape(PATH_KEY)}'='.*/{FOLDER}'")
 FORWARDED = ("applypatch-msg", "pre-applypatch", "post-applypatch", "pre-commit", "pre-merge-commit", "prepare-commit-msg",
              "commit-msg", "post-commit", "pre-rebase", "post-checkout", "post-merge", "pre-auto-gc", "post-rewrite",
              "sendemail-validate", "pre-receive", "update", "post-receive", "post-update")
@@ -112,12 +116,22 @@ def hook_files(configured):
     return files
 
 
-def wanted_env(hooks, configured):
-    """The variables that put the check in force. A hook file that is gone stops nothing: --uninstall, or a deleted repository."""
-    if not configured:
-        return {ENV_COUNT: "1", ENV_KEY: PATH_KEY, ENV_VALUE: hooks.as_posix()}
+def wanted_env(hooks, configured, beside=False):
+    """The variables that put the check in force; beside: next to a GIT_CONFIG_COUNT that is not ours, which stays as it is.
+    A hook file that is gone stops nothing: --uninstall, or a deleted repository."""
     hook = shlex.quote((hooks / "pre-push").as_posix())
-    return {ENV_COUNT: "2", ENV_KEY: EVENT_KEY, ENV_VALUE: "pre-push", ENV_KEY_1: COMMAND_KEY, ENV_VALUE_1: f"[ ! -f {hook} ] || {hook}"}
+    pairs = [(EVENT_KEY, "pre-push"), (COMMAND_KEY, f"[ ! -f {hook} ] || {hook}")] if configured else [(PATH_KEY, hooks.as_posix())]
+    if beside:
+        return {ENV_BESIDE: " ".join(f"{git_quoted(k)}={git_quoted(v)}" for k, v in pairs)}
+    out = {ENV_COUNT: str(len(pairs))}
+    for names, pair in zip(((ENV_KEY, ENV_VALUE), (ENV_KEY_1, ENV_VALUE_1)), pairs, strict=False):  # one pair or two
+        out.update(zip(names, pair, strict=True))
+    return out
+
+
+def git_quoted(text):
+    """A word as git quotes it in GIT_CONFIG_PARAMETERS (sq_quote_buf): the only form it reads back."""
+    return "'" + re.sub(r"(['!])", r"'\\\1'", text) + "'"
 
 
 def executable(path, text):
@@ -125,10 +139,10 @@ def executable(path, text):
     os.chmod(path, os.stat(path).st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
 
 
-def git(cwd, *args):
+def git(cwd, *args, env=None):
     try:
         r = subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True, encoding="utf-8", errors="replace",
-                           timeout=10)
+                           timeout=10, env=env)
     except (OSError, subprocess.SubprocessError):
         return None
     return r.stdout.strip() if r.returncode == 0 else None
@@ -167,6 +181,23 @@ def foreign(env):
     return (ENV_COUNT in env or ENV_KEY in env) and (env.get(ENV_COUNT), env.get(ENV_KEY)) not in OURS
 
 
+def foreign_beside(env):
+    return ENV_BESIDE in env and not OURS_BESIDE.fullmatch(env[ENV_BESIDE])
+
+
+def without_ours(env):
+    """The variables with what this script wrote taken out, and only that."""
+    names = (() if foreign(env) else ENV_NAMES) + (() if foreign_beside(env) else (ENV_BESIDE,))
+    return {k: v for k, v in env.items() if k not in names}
+
+
+def both_read(cwd, want):
+    """True when this git reads that variable beside the GIT_CONFIG_COUNT it stands next to: asked of git itself."""
+    env = dict(os.environ, **{ENV_COUNT: "1", ENV_KEY: "regency.beside", ENV_VALUE: "yes"}, **want)
+    got = [git(cwd, "config", "--get", key, env=env) for key in ("regency.beside", EVENT_KEY, PATH_KEY)]
+    return got[0] == "yes" and (got[1] == "pre-push" or FOLDER in (got[2] or ""))
+
+
 def survey(cwd, configured=None):
     """(state, detail, owed files, owed settings): 'written' or 'rewritten' when something is owed, else 'current',
     'occupied', 'unreadable' or 'absent'. Changes nothing. An owed file with no text is one to remove."""
@@ -179,8 +210,9 @@ def survey(cwd, configured=None):
     except ValueError as e:
         return "unreadable", f"{settings} does not read: {e}", {}, None
     env = data.get("env", {})
-    if foreign(env) or foreign(os.environ):
-        return "occupied", f"{ENV_COUNT} is already set for something else", {}, None
+    beside = foreign(env) or foreign(os.environ)
+    if beside and (foreign_beside(env) or foreign_beside(os.environ)):
+        return "occupied", f"{ENV_COUNT} and {ENV_BESIDE} are already set for something else", {}, None
     if git(cwd, "ls-files", "--error-unmatch", SETTINGS) is not None:
         return "occupied", f"{settings} is tracked, and it would hold a machine's path", {}, None
     configured = configured_hooks(cwd) if configured is None else configured
@@ -188,7 +220,10 @@ def survey(cwd, configured=None):
     owed = {n: t for n, t in files.items() if not (hooks / n).is_file() or (hooks / n).read_bytes() != t.encode("utf-8")}
     if hooks.is_dir():
         owed.update({f.name: None for f in hooks.iterdir() if f.name not in files})
-    want = dict({k: v for k, v in env.items() if k not in ENV_NAMES}, **wanted_env(hooks, configured))
+    ours = wanted_env(hooks, configured, beside)
+    if beside and not both_read(cwd, ours):
+        return "occupied", f"{ENV_COUNT} is already set for something else, and this git reads nothing beside it", {}, None
+    want = dict(without_ours(env), **ours)
     new = None if want == env else dict(data, env=want)
     if not owed and new is None:
         return "current", detail, {}, None
@@ -225,7 +260,8 @@ def install(cwd, configured=None):
 
 def held(hooks):
     """True when this shell names that folder in core.hooksPath: with it gone, its git would run no hook of any repository."""
-    return os.environ.get(ENV_KEY) == PATH_KEY and os.environ.get(ENV_VALUE) == hooks.as_posix()
+    return ((os.environ.get(ENV_KEY) == PATH_KEY and os.environ.get(ENV_VALUE) == hooks.as_posix())
+            or os.environ.get(ENV_BESIDE) == wanted_env(hooks, False, True)[ENV_BESIDE])
 
 
 def uninstall(cwd):
@@ -238,8 +274,9 @@ def uninstall(cwd):
     data = read_settings(settings)
     env = data.get("env", {})
     ours = (wanted_env(hooks, True)[ENV_VALUE_1], wanted_env(hooks, False)[ENV_VALUE])
-    if env.get(ENV_VALUE) in ours or env.get(ENV_VALUE_1) in ours:
-        env = {k: v for k, v in env.items() if k not in ENV_NAMES}
+    beside = [wanted_env(hooks, way, True)[ENV_BESIDE] for way in (True, False)]
+    if env.get(ENV_VALUE) in ours or env.get(ENV_VALUE_1) in ours or env.get(ENV_BESIDE) in beside:
+        env = without_ours(env)
         kept = {k: v for k, v in dict(data, env=env).items() if k != "env" or env}
         if kept:
             write_settings(settings, kept)
@@ -447,10 +484,19 @@ def install_cases(tmp):
                   and json.loads(settings.read_text(encoding="utf-8")) == {"permissions": {"allow": ["Read"]}, "env": {"KEEP": "1"}},
                   "--uninstall takes out only what it wrote"))
     cases.append((uninstall(fresh) == [] and uninstall(plain) == [], "--uninstall with nothing there takes out nothing"))
-    settings.write_text('{"env": {"GIT_CONFIG_COUNT": "2", "GIT_CONFIG_KEY_0": "a.b"}}', encoding="utf-8")
+    theirs = {ENV_COUNT: "1", ENV_KEY: "a.b", ENV_VALUE: "c"}
+    settings.write_text(json.dumps({"env": theirs}), encoding="utf-8")
     out = respond({"hook_event_name": "SessionStart", "cwd": str(fresh)})
-    cases.append(("no pre-push check" in str(out) and "a.b" in settings.read_text(encoding="utf-8") and not hooks.exists(),
-                  "another tool's GIT_CONFIG_* in the file is left alone, and says so"))
+    env = env_of()
+    cases.append(("wrote" in str(out) and {k: env.get(k) for k in theirs} == theirs and names_hooks({"": env.get(ENV_BESIDE, "")})
+                  and survey(fresh)[0] == "current", "another tool's GIT_CONFIG_COUNT in the file stays, with the check beside it"))
+    uninstall(fresh)
+    cases.append((env_of() == theirs and not hooks.exists(), "--uninstall takes out the check and leaves theirs"))
+    settings.write_text(json.dumps({"env": dict(theirs, **{ENV_BESIDE: "'x.y'='z'"})}), encoding="utf-8")
+    before = settings.read_bytes()
+    out = respond({"hook_event_name": "SessionStart", "cwd": str(fresh)})
+    cases.append(("no pre-push check" in str(out) and settings.read_bytes() == before and not hooks.exists(),
+                  "with both variables another tool's, both are left alone, and it says so"))
     settings.write_text("{ not json", encoding="utf-8")
     out = respond({"hook_event_name": "SessionStart", "cwd": str(fresh)})
     cases.append(("no pre-push check" in str(out) and settings.read_text(encoding="utf-8") == "{ not json",
@@ -460,9 +506,26 @@ def install_cases(tmp):
     os.environ.update({ENV_COUNT: "1", ENV_KEY: "a.b", ENV_VALUE: "c"})
     os.environ.pop(ENV_KEY_1, None)
     os.environ.pop(ENV_VALUE_1, None)
-    cases.append((survey(fresh)[0] == "occupied", "so is a GIT_CONFIG_* the session already has from elsewhere"))
+    install(fresh)
+    env = env_of()
+    cases.append((ENV_COUNT not in env and "a.b" not in str(env) and names_hooks(env) and survey(fresh)[0] == "current",
+                  "beside a GIT_CONFIG_COUNT the session has from elsewhere, whose values never enter the file"))
+    os.environ[ENV_BESIDE] = env[ENV_BESIDE]  # the next session, which has what this one wrote
+    cases.append((survey(fresh)[0] == "current", "and the next session reads its own setting as its own"))
+    real = globals()["both_read"]
+    globals()["both_read"] = lambda *_: False
+    os.environ.pop(ENV_BESIDE)
+    cases.append((survey(fresh)[0] == "occupied", "a git that reads nothing beside it: nothing is written, and it says so"))
+    globals()["both_read"] = real
+    os.environ[ENV_BESIDE] = "'x.y'='z'"
+    cases.append((survey(fresh)[0] == "occupied", "with both variables the session's own, nothing is written"))
+    os.environ.pop(ENV_BESIDE)
     for k, v in saved.items():
         os.environ.pop(k, None) if v is None else os.environ.update({k: v})
+    cases.append((install(fresh)[0] == "written" and ENV_BESIDE not in env_of() and env_of()[ENV_COUNT] in ("1", "2"),
+                  "and once the session has none from elsewhere, the plain setting comes back alone"))
+    uninstall(fresh)
+    settings.parent.mkdir(exist_ok=True)
     settings.write_text("{}", encoding="utf-8")
     run(fresh, "add", "-f", SETTINGS)
     cases.append((survey(fresh)[0] == "occupied", "a tracked settings file is left alone: it would hold a machine's path"))
@@ -474,9 +537,22 @@ def install_cases(tmp):
     return cases
 
 
-def real_git_cases(tmp, configured):
+THEIRS = {ENV_COUNT: "1", ENV_KEY: "url.https://proxy.invalid/.insteadOf", ENV_VALUE: "https://host.invalid/"}
+
+
+def beside_cases(tmp, configured):
+    """real_git_cases in a session whose own environment sets GIT_CONFIG_COUNT, as a cloud session's git proxy does (R1)."""
+    os.environ.update(THEIRS)
+    try:
+        return real_git_cases(tmp, configured, True)
+    finally:
+        for k in THEIRS:
+            os.environ.pop(k)
+
+
+def real_git_cases(tmp, configured, beside=False):
     """Real git on a throwaway bare remote: the refs, not the text. Every form is one that got past the text guard."""
-    fix, cases = Path(tmp).resolve() / f"fix{int(configured)}", []
+    fix, cases = Path(tmp).resolve() / f"fix{int(configured)}{int(beside)}", []
     fix.mkdir()
     remote, work, other = fix / "remote.git", fix / "work", fix / "other"
     run(fix, "init", "-q", "--bare", "-b", "main", str(remote))
@@ -502,7 +578,12 @@ def real_git_cases(tmp, configured):
     regent = {k: v for k, v in os.environ.items() if k not in SESSION_VARS and not k.startswith("GIT_CONFIG_")
               and k not in ("CLAUDE_PLUGIN_DATA", "CLAUDE_CONFIG_DIR", "REGENCY_JD")}
     regent.update(REGENCY_HOOK_STATE=str(state), REGENCY_JUDGE_HOME=str(home))
-    agent = dict(regent, CLAUDE_CODE_SESSION_ID="s1", **wanted_env(hooks, configured))
+    agent = dict(regent, CLAUDE_CODE_SESSION_ID="s1", **(THEIRS if beside else {}), **wanted_env(hooks, configured, beside))
+    written = json.loads((work / SETTINGS).read_text(encoding="utf-8"))["env"]
+    cases.append((all(agent.get(k) == v for k, v in written.items()), "the agent's shell has what install wrote"))
+    if beside:
+        cases.append((git(work, "config", "--get", THEIRS[ENV_KEY], env=agent) == THEIRS[ENV_VALUE],
+                      "the session's own git configuration still holds"))
 
     def tips():
         return run(remote, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads").stdout
@@ -612,7 +693,7 @@ def real_git_cases(tmp, configured):
     (hooks / "pre-push").unlink()
     cases.append((lands("push", "origin", "feat"), "with the hook itself gone (--uninstall, a deleted repository), nothing is stopped"))
     install(work, configured)
-    tag = "hook in configuration" if configured else "core.hooksPath"
+    tag = ("hook in configuration" if configured else "core.hooksPath") + (", beside another's" if beside else "")
     return [(ok, f"[{tag}] {label}") for ok, label in cases + project_hook_cases(fix, work, agent, regent, remote, configured)]
 
 
@@ -714,10 +795,10 @@ def selftest():
         os.environ.update(XDG_CONFIG_HOME=str(Path(tmp) / "no-xdg"), GIT_CONFIG_GLOBAL=str(Path(tmp) / "no-gitconfig"))
         cases = pure_cases()
         if shutil.which("git"):
-            cases += install_cases(tmp) + real_git_cases(tmp, False)
+            cases += install_cases(tmp) + real_git_cases(tmp, False) + beside_cases(tmp, False)
             run(tmp, "init", "-q", "known")
             if configured_hooks(Path(tmp) / "known"):
-                cases += real_git_cases(tmp, True)
+                cases += real_git_cases(tmp, True) + beside_cases(tmp, True)
             else:
                 print("hook-refs: this git has no hooks in configuration: those cases did not run")
         else:
