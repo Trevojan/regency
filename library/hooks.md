@@ -60,7 +60,7 @@ names the branch (`library/judge.md` §2). A grant never covers deleting it, `--
 failed lookup reads as no grant. Flags and branches are read as git reads them: a unique prefix (`--del`), a short cluster
 (`-fd`), `heads/main`; `--no-verify` asks. 128-case table, one case of which reads it against a real bash. It fires when
 Claude Code's `if: git *` matches, which `cd x && git push` and `bash -c "git push"` did in a live session, and it reads
-text, so a chain that changes branch first, an alias, braces or what a substitution prints go past it.
+text, so a chain that changes branch first, an alias or what a substitution prints go past it.
 
 `hook-refs.py` stands behind it, on git's own `pre-push` event, which is told the refs being sent once all of that is
 resolved. It lives in the repository, nothing machine-wide (the Regent, 2026-11-06): `SessionStart` writes
@@ -111,8 +111,13 @@ read as the act itself. `hook-journal.py` reads git verbs the same way.
 starts a word outside quotes is a comment to the end of its line, whose quotes open nothing; a backslash outside single
 quotes makes the next character text, and before a newline joins the lines; a `$( )` or a backtick pair inside `"..."`
 is read as commands too. When it cannot be sure where a quote closes, it reads more, never less: a quote still open at
-the end has the text after it read as commands as well, so the line asks rather than hides one. Its self-test checks
-it against a real bash on fuzzed lines: every command bash ran must stand at the head of a segment.
+the end has the text after it read as commands as well, so the line asks rather than hides one. A word holding a brace
+expansion is read as the words bash makes of it (`guard_push.braced`, N27): `rm -rf .g{i,}t` names the `.git`,
+`{rm,-rf,x}` is an `rm`, and `src/{a,b}` is two paths a grant can cover. One that makes more than 512 words, or holds a
+`${…}`, places no path, so the act asks; any other brace separates commands, as PowerShell's blocks and bash's groups
+do. Its self-test checks both against a real bash: every command bash ran on fuzzed lines must stand at the head of a
+segment, and the words made of built braces must be bash's. Not read: a brace whose list bash finds only past a first
+`}` or inside an unlisted brace (`{},x}`, `{..{a,b}}`), and one holding a `$( )` or a backtick.
 
 ### Hazardous shell — `hook-hazard.py`
 
@@ -155,7 +160,8 @@ in the printed text; and what a `$( )` prints into a `-c` or an `eval`.
 
 **Where an act lands.** Each `cd`, `pushd` and `Push-Location` moves the shell as bash moves it, logically unless the
 line turns physical mode on, and git's global `-C` moves as git does, where the file system lands it. From there every
-path is placed where the file system lands it, and a git act runs in the repository git finds. `**` and every relative
+path is placed where the file system lands it (bash's `~+` is the folder the shell is in; `~-`, `~+1` and `~-1` are
+folders no script knows: N28), and a git act runs in the repository git finds. `**` and every relative
 glob stop short of a place a link leads out to, of a repository nested in the work tree (a folder holding its own
 `.git`, or `HEAD`, `objects` and `refs`) and of the repository's own `.git`. A recursive removal (`rm -r`, `find`,
 `Remove-Item -Recurse`, `rd /s`, `del /s`, `git clean -ff`) also reaches every repository nested below a folder it names
