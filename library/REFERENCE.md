@@ -181,7 +181,7 @@ line at most. Full reference: `library/hooks.md`.
 | `hook-shortcuts.py` | session end | rewrites the generated state block of `.shortcuts/README.md` when the state moved |
 | `hook-verbs.py` | the Regent's message | opens a pass: records the quoted cloud commands and the Regent's `grant:` lines, ratifies changed grant stores on a ratify verb, names the command for a Regent verb (conventions §9) |
 | `hook-judge.py` | before / after the Judge's pop-up | denies a Judge question that arrives answered; records the grant of each question the Regent answered with a scope |
-| `hook-elicit.py` | before / after a pop-up | refuses an elicitation question already answered, blocked or reworded; records the Regent's answer as the confirmed value and invalidates only its dependents (`library/elicitation.md`) |
+| `hook-elicit.py` | before / after a pop-up | refuses an elicitation question already answered, blocked, or reworded or re-optioned (both at once is not recognised); records the Regent's answer as the confirmed value and invalidates only its dependents (`library/elicitation.md`) |
 | `hook-reads.py` | after a file read | records the read (path, hash, lines, bytes, the byte offset `b0` the first line returned starts at; no text) in the one store, for `/regency:measure-context-reconstruction` |
 
 Recorders write only in a project that already has `.shortcuts/.virtual/`; outside the Regent's projects

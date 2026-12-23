@@ -33,7 +33,7 @@ condition of the question or of one of its options names.
 
 ```json
 { "schema": "rule-selection", "version": 1, "about": "...",
-  "inputs": {"<slot>": "why: filled only by a derived source"},
+  "inputs": {"<slot>": "why: a value no question asks, set by a script"},
   "questions": [
     { "id": "Q_BASE", "slot": "base_option", "header": "Base", "order": 10,
       "prompt": "For the selected rule ({rule}), which option should be used as the base?",
@@ -49,7 +49,8 @@ condition of the question or of one of its options names.
 | `header` | 1–12 characters, unique in the schema: the pop-up's chip; the hook recognises the question by it together with its wording or its options (§5) |
 | `options` | 2–4 (the pop-up's limit), each with a value, a label and a description; an option's `when` hides it while false |
 | `other` | a typed answer is accepted as the value; otherwise only an option's value or label is |
-| `multi` | the value is the sorted list of the chosen option values |
+| `multi` | the value is the sorted list of the chosen option values; the pop-up joins the chosen labels with commas, so a label may hold a comma only while no part of it is another option's label, value or part |
+| `inputs` | a slot no question owns, filled only by `submit --slot <slot> --source derived`: text of 1–500 characters, status `derived`; a question that reads it stays blocked until then |
 | `derived` | a script may set the slot (status `derived`); without it, only the Regent's answer resolves it |
 | conditions | `{"param": s, "equals": v}`, `not_equals`, `in`, `not_in` (lists), `exists` (true/false), `{"all": [...]}`, `{"any": [...]}` — data, never code; nothing is evaluated, imported or run |
 
@@ -62,7 +63,7 @@ value the owning question can never give, a cycle, a condition that is not one o
 | Parameter status | Set by | Resolves a dependency |
 |---|---|---|
 | `confirmed` | the Regent's answer to the pop-up, read by the hook — the only way | yes |
-| `derived` | a script, for a slot the schema declares `derived` | yes |
+| `derived` | a script, for a slot the schema declares `derived` or lists in `inputs`; refused while the slot holds the Regent's `confirmed` answer, reopened or not | yes |
 | `proposed` | an agent (`submit --source agent`) | **no**; it never replaces a confirmed value |
 | `invalidated` | the engine, when a slot the answer read changed value | no: asked again, its old value kept |
 
@@ -74,13 +75,16 @@ never stored: `blocked` (waits on a slot, names which), `skipped` (its condition
 
 **Change.** A new value raises the slot's revision and invalidates, in the same transaction, only the slots that
 read it, directly or through another dependent; each keeps its value, its history (what, why, which upstream
-revision) and returns to the queue. The same value again changes nothing. Every transition runs inside one
-`BEGIN IMMEDIATE` transaction: concurrent writers wait, and a failure leaves the state as it was.
+revision) and returns to the queue. The history stays with the slot when it is answered, derived or proposed again. The same value again changes nothing. Every transition runs inside one
+`BEGIN IMMEDIATE` transaction: concurrent writers wait, and a failure leaves the state as it was. A refused answer
+changes no state and is counted (`answer_rejected`), in a transaction of its own.
 
 **Scope.** A session is one schema version and one task (`EL-####`, `library/ids.md`). Its answers are task
 parameters, never project knowledge: they reach an axis only through the command that owns that axis (triage
 writes nothing a pass found until the Regent answered). An open session never moves to another version of its
-schema: reset it first. The stored schema is checked against its hash at every load. Two open sessions may hold the
+schema: reset it first. `reset` closes only the session it names (`--session`, required). The stored schema is checked
+against its hash at every load; a session whose stored schema fails that check is **broken** (§5): its state is not used. `start` with
+the same schema and task puts the definition back and resumes it; `reset` closes it. Two open sessions may hold the
 same question (one schema started under two tasks, two days of triage): each time the hook sees a pop-up entry it
 matches the entry to one session only, the one whose rendering the entry carries and, among equal renderings, the one
 that rendered it last (§5); the denial, the count and the answer are recorded in that session alone, never in both.
@@ -89,7 +93,9 @@ that rendered it last (§5); the denial, the count and the answer are recorded i
 that are identical (the same question under the same upstream values) cannot be told apart. When they are asked
 interleaved (session A renders the question and asks it, then session B renders the same question before the Regent's
 answer arrives), `PostToolUse` matches the entry to B, the session that rendered last: the answer is recorded in B,
-under B's task, and A's question is left unanswered, still to ask. The trigger is another agent working on the same
+under B's task, and A's question is left unanswered, still to ask. The asking agent is told what B recorded: the
+context line names B's session, and asking the same rendering again is denied as already answered in B. An agent that
+sees another session's id there runs `next` on its own session, which renders A's question again. The trigger is another agent working on the same
 repository, or `next` run on B before A's pop-up is asked.
 
 ## 4. The protocol
@@ -111,12 +117,13 @@ and never taken as answered because the agent proposed a value.
 `hook-elicit.py` on `AskUserQuestion` (`library/hooks.md` §1). An entry is an engine question when an open
 session's schema has a question with that header **and** the entry carries either the wording the engine renders for
 it now or only labels of that question's options; an entry that shares the header alone is another question. Every
-other question passes untouched and nothing is recorded for it, and a project without elicitation sessions is never
-written to.
+other question passes untouched and nothing is recorded for it, and a project without an open elicitation session is
+never written to. A denial is of the whole pop-up: a question sent beside a denied one waits with it, and is sent again
+once the engine question is right.
 
 When several open sessions hold the question, the entry belongs to the session whose current rendering it carries,
 then to the one that rendered it last (`elicit.py next`), then to the one updated last, then to the one with the
-higher session id: the denial, the count and the answer go to that session alone (the limit this leaves is in §3).
+higher session number: the denial, the count and the answer go to that session alone (the limit this leaves is in §3).
 Where the hook recognises an entry and where `PreToolUse` checks it against the engine's rendering, wording is
 compared with every run of whitespace (spaces, tabs, line breaks) counted as one space, on both sides.
 
@@ -128,7 +135,13 @@ nothing is confirmed, and the question stays to ask.
 | Event | Does |
 |---|---|
 | `PreToolUse` | `deny` an engine question that is answered and not reopened (counted `repeat_denied`), blocked, skipped, worded, optioned or multi-selected otherwise than the engine renders it, or sent with its answers filled in; the reason carries the rendering to use |
-| `PostToolUse` | each answer through `elicit.record_answer`, into the session the entry belongs to; one context line |
+| `PostToolUse` | each answer through `elicit.record_answer`, into the session the entry belongs to; one context line naming that session, and naming each answer that was not recorded |
+
+**A broken session** (§3) holds back only its own questions. An entry that no sound session holds, and that carries the
+header and only option labels of a question in the broken session's stored definition, is denied before the pop-up, and
+its answer is reported as not recorded after it; both name the session, the `start` that repairs it and the `reset` that closes it. When the stored
+definition cannot be read at all, no entry can be told to be its own, so the pop-up goes to the Regent as an ask that
+says so. Every other pop-up passes.
 
 Answers are read from `tool_input.answers`, then `tool_response.answers`, then the `"question"="answer"` result
 text, split on the known question texts so an answer holding quotes or commas is read whole. No answer reaching the
@@ -138,8 +151,10 @@ hook confirms nothing: the questions stay eligible.
 the protocol asks through it. An engine question reworded and re-optioned at once is not recognised: it passes, and
 its answer confirms nothing. A surface that never delivers answers to `PostToolUse` cannot confirm anything; the
 context line says so. An agent with a shell could write the store directly: the store is a cache the hooks and
-scripts own, and the events table keeps every transition for audit. The guard fails closed (`onFailure: block`);
-when it cannot run, the pop-up is blocked rather than asked unprotected.
+scripts own, and the events table keeps every transition for audit. The guard fails closed: when it cannot run or
+passes its timeout, the pop-up is blocked (`onFailure: block`); when it runs and fails inside (an unreadable store), the
+pop-up goes to the Regent as an ask carrying the error. A failure after the pop-up blocks nothing, so the context line
+says that the answers were not recorded.
 
 ## 6. Consumers
 

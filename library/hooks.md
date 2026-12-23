@@ -231,14 +231,15 @@ A pop-up entry is an engine question when an open elicitation session's schema h
 the entry carries, together with that header, either the wording the engine renders for the question now (every run
 of whitespace counted as one space) or only labels of the question's options; an entry that shares the header alone
 is another question, and so is one reworded and re-optioned at once. To recognise an entry the hook reads the open
-sessions of the store; every other question passes untouched and nothing is recorded for it, and a project without
-elicitation sessions is never written to. Before the pop-up shows, the guard denies an engine question that arrives
+sessions of the store; every other question passes untouched and nothing is recorded for it, and a project without an
+open elicitation session is never written to. A denial is of the whole pop-up, the other questions in it included. A
+session whose stored schema no longer matches its hash holds back only its own questions. Before the pop-up shows, the guard denies an engine question that arrives
 with answers filled in, is already answered under unchanged upstream values and not reopened on the Regent's word
 (counted as `repeat_denied`), is still blocked, does not apply, or is worded, optioned or multi-selected otherwise
 than the engine renders it (recorded as `presentation_refused`, the denial carrying the rendering to use). After it,
 each answer found under the entry's question text exactly as the entry carries it goes to `elicit.record_answer`, the
 one way a value becomes confirmed, and only the transitive dependents of a changed value are invalidated; an answer
-refused or not found confirms nothing. A question asked in chat reaches no hook. Which session an entry belongs to,
+refused or not found confirms nothing, and a failure to record is said in the context line. A question asked in chat reaches no hook. Which session an entry belongs to,
 and the limits: `library/elicitation.md` §5.
 
 ### Pack dispatcher — `hook-packs.py`

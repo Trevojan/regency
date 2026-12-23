@@ -45,7 +45,8 @@ Rules:
 
 - **One store, one writer per table.** `idx.py build` clears its own tables and keeps every other;
   `shortcuts.py` writes only `prints` and reads the nodes; `locate.py` writes only the `search` tables;
-  `hook-reads.py` writes only `reads`; `elicit.py` writes only the `elicit_*` tables.
+  `hook-reads.py` writes only `reads`; `elicit.py` writes only the `elicit_*` tables (opening the
+  store refreshes `idx.py`'s own `meta` rows).
 - **A store that holds only prints is not an index.** Until `idx.py build` (or the first `shortcuts.py
   index`) sets `meta.built`, the write hook keeps the conservative file-level rule (`virtualpath.md` §2)
   and never grows a partial index.

@@ -99,7 +99,7 @@ A bounded state of the application for the Regent to exercise: one commit (norma
 |---|---|
 | the pin | the annotated tag `alpha-###` on that commit; a tag never moves, so the capsule never drifts |
 | the manifest | the tag's message: id, ref and SHA, scope included and excluded, build command, artefacts, known limits, how to check it out, open findings of the lane at that commit |
-| the files | `<repo>/.alpha/alpha-###/`: `source/` from `git archive`, the build's output and `build.log`; `.alpha/` ignores itself and never enters a commit |
+| the files | `<repo>/.alpha/alpha-###/`: `source/` from `git archive`, the build's output and `build.log`; `.alpha/` ignores itself and never enters a commit. The export is complete before the tag is made: a failed export leaves no tag and no folder, and the same id is cut again |
 
 Pushing the tag publishes it, so `/regency:alpha-simple-release` asks first. The Regent's notes on the release are
 material for the next `/regency:repository-analytics-delta`; feedback about an excluded part is backlog, not a
