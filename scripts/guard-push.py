@@ -26,7 +26,7 @@ It reads a command's text before it runs, and hooks/hooks.json fires it only whe
 what that filter lets through, so no row of the table says a given form gets this far.
 Quotes, comments, backslashes, line continuations and a $( ) inside "..." are read as bash reads them (segments()).
 A shell that takes its commands from its input has what the line prints for it read (fed_texts()).
-What it does NOT read: a chain that changes branch first, revisions with braces, redirects glued to a word, what a
+What it does NOT read: a chain that changes branch first, revisions with braces (HEAD@{1}), redirects glued to a word, what a
 substitution prints, git aliases (`git p`), scripts that push internally, `gh pr merge`, a push that configuration
 widens (`push.default=matching`, `remote.<name>.mirror`).
 hook-refs.py stands behind it, on the refs git really sends (library/hooks.md §2).
@@ -61,6 +61,104 @@ DQ_ESCAPES = set('$`"\\\n')        # what a backslash escapes inside "...", as b
 MAX_NEST = 8                          # $( ) inside "..." read this deep; past it, as text
 
 
+BRACED_MAX = 512                      # words one brace word may make; past it, one word no script can place
+SEQUENCE = re.compile(r"(-?\d+|[A-Za-z])\.\.(-?\d+|[A-Za-z])(?:\.\.(-?\d+))?")
+
+
+def brace_word(cmd, i):
+    """The raw word starting at i, to the blank, operator, redirect or substitution that ends it outside quotes."""
+    j, quote = i, None
+    while j < len(cmd):
+        c = cmd[j]
+        if c == "\\" and quote != "'":
+            j += 1
+        elif quote:
+            quote = None if c == quote else quote
+        elif c in "'\"":
+            quote = c
+        elif c.isspace() or c in ";|&()`<>":
+            break
+        j += 1
+    return cmd[i:j]
+
+
+def braced(word):
+    """The words bash's brace expansion makes of a raw word, quotes and all: a list of one when it holds none. A '{'
+    opens one when it closes in the word around a comma, or around a sequence ({1..3}, {a..z..2}); a quoted or escaped
+    brace, one after a '$' and one that never closes are text (N27). More than BRACED_MAX words: None."""
+    def scan(s, start):
+        """(index of the '}' closing the '{' at start, or None; the commas at its own level)."""
+        depth, quote, commas, k = 0, None, [], start
+        while k < len(s):
+            c = s[k]
+            if c == "\\" and quote != "'":
+                k += 1
+            elif quote:
+                quote = None if c == quote else quote
+            elif c in "'\"":
+                quote = c
+            elif c == "{":
+                depth += 1
+            elif c == "}":
+                depth -= 1
+                if not depth:
+                    return k, commas
+            elif c == "," and depth == 1:
+                commas.append(k)
+            k += 1
+        return None, commas
+
+    def sequence(text):
+        m = SEQUENCE.fullmatch(text)
+        if not m or m.group(1).lstrip("-").isdigit() != m.group(2).lstrip("-").isdigit():
+            return None
+        digits = m.group(1).lstrip("-").isdigit()
+        a, b = (int(m.group(1)), int(m.group(2))) if digits else (ord(m.group(1)), ord(m.group(2)))
+        step = abs(int(m.group(3) or 1)) or 1
+        run = range(a, b + 1, step) if a <= b else range(a, b - 1, -step)
+        if len(run) > BRACED_MAX:
+            raise OverflowError
+        if not digits:
+            return [chr(x) if chr(x).isalnum() else "\\" + chr(x) for x in run]
+        padded = any(re.match(r"-?0\d", g) for g in m.group(1, 2))
+        width = max(map(len, m.group(1, 2))) if padded else 0
+        return [str(x).zfill(width) for x in run]
+
+    def expand(s):
+        quote, k = None, 0
+        while k < len(s):
+            c = s[k]
+            if c == "\\" and quote != "'":
+                k += 1
+            elif quote:
+                quote = None if c == quote else quote
+            elif c in "'\"":
+                quote = c
+            elif c == "$" and s[k + 1:k + 2] == "{":
+                k = scan(s, k + 1)[0] or k + 1
+            elif c == "{":
+                end, commas = scan(s, k)
+                if end is not None:
+                    inner = s[k + 1:end]
+                    if commas:
+                        cuts = [k, *commas, end]
+                        middle = [x for a, b in zip(cuts, cuts[1:]) for x in expand(s[a + 1:b])]
+                    else:
+                        middle = sequence(inner)
+                    if middle is not None:
+                        tails = expand(s[end + 1:])
+                        if len(middle) * len(tails) > BRACED_MAX:
+                            raise OverflowError
+                        return [s[:k] + m + t for m in middle for t in tails]
+            k += 1
+        return [s]
+
+    try:
+        return expand(word)
+    except (OverflowError, RecursionError):
+        return None
+
+
 def segments(cmd):
     """Split a shell/PowerShell command into segments of tokens (quotes removed), read as bash reads its quotes.
 
@@ -69,11 +167,12 @@ def segments(cmd):
     Windows path keeps its separators), inside "..." it goes before $ ` " \\, and before a newline both go (a line
     continuation). A $( ) or a backtick pair inside "..." is read as commands too, its segments before the word that
     holds its text. A quote still open at the end, which bash refuses, has the text after it read as commands as well:
-    when this reader cannot be sure where a quote closes, it reads more, never less (QA-station-make-04 P4)."""
+    when this reader cannot be sure where a quote closes, it reads more, never less (QA-station-make-04 P4). A word
+    holding a brace expansion is read as the words bash makes of it (N27); any other brace separates."""
     return _read(cmd or "", 0, 0, False)[0]
 
 
-def _read(cmd, i, depth, closes):
+def _read(cmd, i, depth, closes, braces=True):
     """The segments from i on, and where they end: at the end of cmd, or (closes) at the ')' closing a $( )."""
     segs, cur, tok, quote, has, nest, opened, dollar = [], [], [], None, False, 0, None, False
     n = len(cmd)
@@ -93,6 +192,21 @@ def _read(cmd, i, depth, closes):
 
     while i < n:
         c, was, dollar = cmd[i], dollar, False
+        if braces and not quote and not tok and not has and "{" in cmd and not c.isspace() and c not in ";|&()`<>#":
+            raw = brace_word(cmd, i)
+            made = braced(raw) if "{" in raw else [raw]
+            if made is None:
+                cur.append(raw)  # its '{' stays, and no path holding one is placed
+            elif made != [raw]:
+                for word in (w for w in made if w):
+                    first, *more = _read("\\" * (word[0] == "#") + word, 0, depth + 1, False, False)[0] or [[]]
+                    cur += first
+                    for seg in more:  # a brace left as text still separates, as it does outside an expansion
+                        end_seg()
+                        cur = seg
+            if made != [raw]:
+                i += len(raw)
+                continue
         if quote == "'":
             if c == "'":
                 quote = None
@@ -538,6 +652,12 @@ CASES = [  # command, current branch, upstream branch, expected
     ("echo \"$(git push origin main)\"", "feat", "feat", "deny"),
     ("echo \"it\\\"s\"; git push origin main", "feat", "feat", "deny"),
     ("echo ${#x}; git push origin main", "feat", "feat", "deny"),
+    ("git push origin {feat,main}", "feat", "feat", "deny"),  # N27: the words bash makes of a brace
+    ("git push origin ma{i..i}n", "feat", "feat", "deny"),
+    ("{git,push,origin,main}", "feat", "feat", "deny"),
+    ("git push origin {feat,fix}", "feat", "feat", "allow"),
+    ("git push origin '{feat,main}'", "feat", "feat", "ask"),
+    ("if ($ok) {git push origin main}", "feat", "feat", "deny"),  # and any other brace separates, as before
     ("git push origin feat # it's main", "feat", "feat", "allow"),
     ("git push \\\n  origin main", "feat", "feat", "deny"),
     # hazard-piped-shell (N21): what the line prints for a shell to run
@@ -650,6 +770,37 @@ def against_bash(lines=300, seed=12):
     return missed
 
 
+def braces_against_bash(count=400, seed=27):
+    """N27: braced() read differentially against a real bash. Words are built from nested groups, sequences, quotes and
+    plain text; bash's own expansion of each must be the words braced() makes, given to a bash that expands no brace.
+    None when no bash is here."""
+    import random
+    import shutil
+    bash = shutil.which("bash")
+    if not bash or os.name == "nt":
+        return None
+    rnd = random.Random(seed)
+    plain = ("", "a", ".git", "/", "..", "x-1", "'p,q'", '"{r,s}"', "\\,", "{1..3}", "{c..a}", "{01..10..4}", "{-1..1}", "{g..g}")
+
+    def word(depth):
+        out = ""
+        for _ in range(rnd.randint(1, 3)):
+            group = depth < 3 and rnd.random() < 0.45
+            out += "{" + ",".join(word(depth + 1) for _ in range(rnd.randint(2, 3))) + "}" if group else rnd.choice(plain)
+        return out
+
+    words = [w for w in (word(0) for _ in range(count)) if w and braced(w)]
+    prog = "while IFS= read -r l; do eval \"printf '<%s>' $l\"; echo; done\n"
+
+    def ran(lines, option):
+        r = subprocess.run([bash, "--norc", "--noprofile", option, "-c", prog], input="\n".join(lines) + "\n",
+                           capture_output=True, text=True, timeout=30)
+        return r.stdout.split("\n")[:-1]
+
+    theirs, ours = ran(words, "-B"), ran([" ".join(braced(w)) for w in words], "+B")
+    return [w for w, a, b in zip(words, theirs, ours, strict=True) if a != b]
+
+
 def selftest():
     bad = 0
     for table, granted in ((CASES, no_grant), (GRANTED, lambda b, c: b == "main")):
@@ -662,6 +813,10 @@ def selftest():
     missed = against_bash()
     if missed is None:
         print("note  no bash here: the differential reading against bash is skipped")
+    unlike = braces_against_bash()
+    looked_up.append((not unlike, f"braced() makes the words bash makes of 400 built words: {(unlike or [])[:3]}"))
+    looked_up.append((braced("x{1..9999}") is None and segments("rm x{1..9999}") == [["rm", "x{1..9999}"]],
+                      "a brace making too many words stays one word, which places no path"))
     looked_up.append((not missed, f"segments() reads every command bash ran on 300 fuzzed lines: {(missed or [])[:3]}"))
     for ok, label in looked_up:
         if not ok:

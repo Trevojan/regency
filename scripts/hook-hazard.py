@@ -232,6 +232,10 @@ def resolve(arg, here):
             return None
         arg = glob_parts(arg)[0] or "."
     m = re.match(r"^/([a-zA-Z])/(.*)$", arg) if os.name == "nt" else None
+    if re.match(r"~[+-]\d*(?:/|$)", arg):  # bash's ~+ is the folder the shell is in; ~- and ~+1 no script knows (N28)
+        if arg[1:3] not in ("+", "+/"):
+            return None
+        arg = "." + arg[2:]
     p = Path(f"{m.group(1)}:/{m.group(2)}" if m else os.path.expanduser(arg))
     return p if p.is_absolute() else Path(here) / p
 
@@ -1701,6 +1705,7 @@ def selftest():
         cases += repository_edge_cases(tmp, root, ev, verdict, reason)
         cases += own_git_cases(tmp, ev, verdict, reason)
         cases += glob_reading_cases(tmp, ev, verdict, reason)
+        cases += brace_cases(tmp, ev, verdict)
         cases += divided_cases(tmp, ev, verdict, reason)
         grant("delete ** -- everything", sid="s4")
         cases.append((verdict(respond(ev("PreToolUse", "psql -c 'DROP TABLE users'", sid="s4"))) == "ask"
@@ -2375,6 +2380,35 @@ def own_git_cases(tmp, ev, verdict, reason):
     for cmd in ("rm -rf g/objects", "rm -rf g/"):
         cases.append((verdict(respond(ev("PreToolUse", cmd, sid="s10", cwd=own))) == "ask",
                       f"a removal through a link inside the repository to its .git asks: {cmd}"))
+    return cases
+
+
+def brace_cases(tmp, ev, verdict):
+    """QA-grant-latest-08 N27 and N28: a brace is read as the words bash makes of it, ~+ as the folder the shell is in, and
+    ~- as a folder no script knows. Session s27 holds 'delete **' in a repository with a folder beside it; s28 no grant."""
+    home = wire.build_fixture(Path(tmp) / "braces")
+    (home / "src" / "sub").mkdir(parents=True)
+    (home / ".git").mkdir(exist_ok=True)
+    (Path(tmp) / "beside").mkdir()
+    judge.record(ev("x", "", sid="s27"), home, "delete ** -- this repository", "Regent: message")
+
+    def got(cmd, sid="s27", tool="Bash"):
+        return verdict(respond(ev("PreToolUse", cmd, sid=sid, tool=tool, cwd=home)))
+
+    asks = ("rm -rf .g{i,}t", "rm -rf src{,/../.git}", "rm -rf src{,/../../beside}", "rm -rf .g{i..i}t", "rm -rf {.git,x}",
+            "rm -rf .{git,x}", "{rm,-rf,.git}", "r{m,} -rf .git", "rm -{r,f} .git", "find {src,.git} -delete",
+            "rm -rf src/{a,{b,../../.git}}", "rm -rf 'src'{,/../.git}", "bash -c 'rm -rf .g{i,}t'", "echo \"$(rm -rf .g{i,}t)\"",
+            "rm -rf x{1..9999}", "rm -rf ${d}/{a,b}", "cd src{,} && rm -rf ../.git",
+            "rm -rf ~+/.git", "rm -rf ~+/", "rm -rf ~+/.[^.]*", "cd src && rm -rf ~+/../.git", "rm -rf ~-/*", "rm -rf ~-",
+            "rm -rf ~+1/x")
+    allows = ("rm -rf build{,-old}", "rm -rf src/{a,b}", "rm -rf src/{1..3}", "rm -rf {src,build}/*.log", "rm -rf ~+/src",
+              "cd src && rm -rf ~+/sub", "echo '.g{i,}t'")
+    cases = [(got(c) == "ask", f"N27, N28 under 'delete **', a brace or a ~ that names the .git or climbs out asks: {c}") for c in asks]
+    cases += [(got(c) == "allow", f"N27, N28 and one that stays inside is covered: {c}") for c in allows]
+    for cmd, tool in (("rm -rf build{,-old}", "Bash"), ("{rm,-rf,build}", "Bash"), ("{ rm -rf build; }", "Bash"),
+                      ("find . -name x -exec rm {} +", "Bash"), ("if ($x) {Remove-Item a, b}", "PowerShell"),
+                      ("1..3 | % {Remove-Item $_}", "PowerShell"), ("&{Remove-Item a}", "PowerShell")):
+        cases.append((got(cmd, "s28", tool) == "ask", f"N27 with no grant, a removal in or beside a brace asks: {cmd}"))
     return cases
 
 
