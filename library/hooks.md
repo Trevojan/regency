@@ -58,7 +58,7 @@ stops one set on evading them with the Regent's credentials (the Regent, 2026-11
 `guard-push.py` reads the command's text before it runs and answers at once: denied, unless a `push` grant of the Regent's
 names the branch (`library/judge.md` §2). A grant never covers deleting it, `--all`, `--mirror` or a `+` refspec, and a
 failed lookup reads as no grant. Flags and branches are read as git reads them: a unique prefix (`--del`), a short cluster
-(`-fd`), `heads/main`; `--no-verify` asks. 124-case table, one case of which reads it against a real bash. It fires when
+(`-fd`), `heads/main`; `--no-verify` asks. 128-case table, one case of which reads it against a real bash. It fires when
 Claude Code's `if: git *` matches, which `cd x && git push` and `bash -c "git push"` did in a live session, and it reads
 text, so a chain that changes branch first, an alias, braces or what a substitution prints go past it.
 
@@ -145,9 +145,13 @@ make it ask, and the limits, are in `skills/station/SKILL.md`, "Make".
 
 Commands are tokenised by `guard-push.py`'s quote-aware splitter: text inside a commit message or an
 `echo` is not a command; `bash -c "…"` is read inside. Every segment of a chain is judged: a confirmed
-cloud write chained with `rm` still asks for the `rm`. Not read at all, so the act runs with no grant: a command piped
-into a shell (`echo 'rm -rf x' | bash`, N21), and an act an `eval` puts after a quoted operator (`eval true '&&' rm -rf
-x`), which is read as a word of the command before it.
+cloud write chained with `rm` still asks for the `rm`. An `eval`'s words are read as the line they join into, so an
+operator it quotes separates commands (`eval true '&&' rm -rf x`, N23). A shell that takes its commands from its input
+(`… | bash`, `sh -s`, `source /dev/stdin`, `bash <(…)`) has the text the line itself writes for it read as commands
+(`guard_push.fed_texts`, N21; both shell guards): what every `echo`, `printf`, `yes` and here-string before it on the
+line prints, and an `echo` in the `<( )` it reads. Not read, so the act runs with no ask: what a file, a download or
+another program sends it (`cat x.sh | bash`, `curl … | sh`, `base64 -d`), as `bash x.sh` is not; an octal or hex escape
+in the printed text; and what a `$( )` prints into a `-c` or an `eval`.
 
 **Where an act lands.** Each `cd`, `pushd` and `Push-Location` moves the shell as bash moves it, logically unless the
 line turns physical mode on, and git's global `-C` moves as git does, where the file system lands it. From there every
