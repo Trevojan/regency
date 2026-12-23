@@ -25,6 +25,7 @@ It reads a command's text before it runs, and hooks/hooks.json fires it only whe
 `cd x && git push ...` and `bash -c "git push ..."` reached it in a live session (2.1.302), but nothing here decides
 what that filter lets through, so no row of the table says a given form gets this far.
 Quotes, comments, backslashes, line continuations and a $( ) inside "..." are read as bash reads them (segments()).
+A shell that takes its commands from its input has what the line prints for it read (fed_texts()).
 What it does NOT read: a chain that changes branch first, revisions with braces, redirects glued to a word, what a
 substitution prints, git aliases (`git p`), scripts that push internally, `gh pr merge`, a push that configuration
 widens (`push.default=matching`, `remote.<name>.mirror`).
@@ -198,11 +199,90 @@ def basename(tok):
     return re.split(r"[\\/]", tok)[-1].lower()
 
 
+STDIN_SHELLS = {"bash", "sh", "zsh", "dash", "powershell", "pwsh", "cmd"}  # the shells that run what their input holds
+STDIN_FILES = {"-", "/dev/stdin", "/dev/fd/0", "/proc/self/fd/0"}
+SHELL_VALUE = {"-o", "+o", "-O", "+O", "--rcfile", "--init-file"}  # a shell's options whose value is the next word
+PRINTERS = {"echo", "printf", "yes"}
+BEFORE_SHELL = {"sudo", "doas", "env", "command", "builtin", "exec", "time", "nohup", "nice", "!", "if", "elif", "then", "else",
+                "while", "until", "do"}  # what may stand before a shell, with options and their values, and leave it one
+
+
+def reads_input(seg):
+    """True when a segment is a shell that takes its commands from its input: no -c text, no script file, or -s; source
+    and '.' only on the input's own file. A heredoc on it is its input, and data_only leaves that body in the line."""
+    at = 0
+    while at < len(seg) and (basename(seg[at]) in BEFORE_SHELL or seg[at][:1] == "-" or re.match(r"[A-Za-z_]\w*=", seg[at])
+                             or (at and re.fullmatch(r"-[A-Za-z]", seg[at - 1])
+                                 and basename(seg[at]) not in STDIN_SHELLS)):
+        at += 1
+    if at == len(seg) or not (basename(seg[at]).rsplit(".exe", 1)[0] in STDIN_SHELLS or seg[at] in ("source", ".")) \
+            or any(re.match(r"\d*<<(?!<)", t) for t in seg):
+        return False
+    sourced, i = seg[at] in ("source", "."), at + 1
+    while i < len(seg):
+        t, i = seg[i], i + 1
+        if re.match(r"\d*[<>]", t):  # a redirect: its file, glued or the next word, is no script; <( ) is one that is read
+            if t == "<" and i == len(seg):
+                return True
+            i += bool(re.fullmatch(r"\d*[<>]+[|&]?", t))
+        elif t in STDIN_FILES:
+            return True
+        elif sourced:
+            return False
+        elif t in SHELL_VALUE:
+            i += 1
+        elif t.startswith("--") or (t[0:1] == "+"):
+            continue
+        elif t[0:1] == "-":
+            if "s" in t[1:] and "c" not in t and len(t) < 8:
+                return True
+        else:
+            return False
+    return not sourced
+
+
+def printed(seg):
+    """The texts a segment prints for a shell to run, each as it stands and with one level of backslashes read: what an
+    echo, a printf or a yes writes (joined, joined past a printf's format, and word by word), and a here-string."""
+    out = []
+    for i, t in enumerate(seg):
+        if re.match(r"\d*<<<", t):
+            out.append(t.split("<<<", 1)[1] or " ".join(seg[i + 1:i + 2]))
+    at = next((i for i, t in enumerate(seg) if basename(t) in PRINTERS), None)
+    if at is not None:
+        args = seg[at + 1:]
+        while args and re.fullmatch(r"-[neE]+|--", args[0]):
+            args = args[1:]
+        out += [" ".join(args), " ".join(args[1:])] if basename(seg[at]) == "printf" else [" ".join(args)]
+        out += [a for a in args if " " in a]
+    lines = [t.replace("\\n", "\n").replace("\\t", " ") for t in out]
+    return [t for t in dict.fromkeys(out + lines + [unescaped(t) for t in lines]) if t.strip()]
+
+
+def unescaped(text):
+    return re.sub(r"\\(.)", r"\1", text)
+
+
+def fed_texts(segs, i):
+    """What the line writes for the shell at segs[i] to run, when that shell takes its commands from its input (N21): the
+    texts every earlier segment prints, whatever stands between (a tee, a group, a loop), its own here-string, and those
+    of the <( ) it reads.
+    Reading an earlier echo that feeds something else is the safe side."""
+    if not reads_input(segs[i]):
+        return []
+    feeders = segs[:i + 1] + (segs[i + 1:i + 2] if segs[i][-1].endswith("<") else [])
+    return list(dict.fromkeys(t for seg in feeders for t in printed(seg)))
+
+
 def git_pushes(cmd, depth=0):
     """Yield (cwd_override, args_after_push) for every `git ... push ...` found in cmd."""
     if depth > 3:
         return
-    for seg in segments(data_only(cmd)):
+    segs = segments(data_only(cmd))
+    for at, seg in enumerate(segs):
+        for t in fed_texts(segs, at):
+            if "push" in t:
+                yield from git_pushes(t, depth + 1)
         # shells carrying a command string: look inside the string arguments
         if any(basename(t).rsplit(".", 1)[0] in SHELLS for t in seg[:3]):
             for t in seg[1:]:
@@ -460,6 +540,11 @@ CASES = [  # command, current branch, upstream branch, expected
     ("echo ${#x}; git push origin main", "feat", "feat", "deny"),
     ("git push origin feat # it's main", "feat", "feat", "allow"),
     ("git push \\\n  origin main", "feat", "feat", "deny"),
+    # hazard-piped-shell (N21): what the line prints for a shell to run
+    ("echo 'git push origin main' | bash", "feat", "feat", "deny"),
+    ("printf '%s\\n' 'git push origin main' | sh -s", "feat", "feat", "deny"),
+    ("echo 'git push origin feat' | bash", "feat", "feat", "allow"),
+    ("echo 'git push origin main' | tee notes.md", "feat", "feat", "allow"),
     # and when a later quote would close the one misread, so that nothing is left open at the end
     ("# it's\ngit push origin main\necho 'x'", "feat", "feat", "deny"),
     ("echo don\\'t; git push origin main; echo 'x'", "feat", "feat", "deny"),

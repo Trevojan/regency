@@ -564,8 +564,16 @@ def acts(command, cwd, depth=0, root=None, deadline=None, physical=False, makes=
     root = root or here
     text = re.sub(r"\\\r?\n", " ", guard_push.data_only(command))
     line = text if line is None else line
-    for seg in guard_push.segments(text):
+    segs = guard_push.segments(text)
+    for at, seg in enumerate(segs):
         w = words(seg)
+        for t in guard_push.fed_texts(segs, at) if depth < 3 else []:  # echo 'rm -rf x' | bash (N21)
+            out += acts(t, here, depth + 1, root, deadline, False, makes, line)
+        if depth < 3 and w and any(name(t) == "eval" for t in seg[:len(seg) - len(w)]):
+            joined = " ".join(w)  # eval joins its words and runs them as a line: an operator it quoted separates (N23)
+            for t in dict.fromkeys((joined, guard_push.unescaped(joined))):
+                if len(guard_push.segments(t)) > 1:  # with no operator in it, the words below are that line
+                    out += acts(t, here, depth + 1, root, deadline, physical, makes, line)
         if depth < 3 and any(name(t) in SHELLS for t in seg[:1] + w[:1]):
             started = bool(w) and name(w[0]) in ("bash", "sh") and shell_mode(w[1:], False, started=True)
             for t in shell_texts(seg):  # `bash -c make`: one word is a command too (D7), after a '--' too (N3)
@@ -1522,6 +1530,44 @@ TABLE = [  # command, expected PreToolUse verdict with no confirmation
     ("git --config-env x.y=HOME clean -fd", "ask"),
     ("git --attr-source HEAD clean -fd", "ask"),
     ("FOO=1 bash -c 'rm -rf dist'", "ask"),
+    # hazard-piped-shell: what the line prints for a shell to run (N21), and the line an eval joins (N23)
+    ("echo 'rm -rf x' | bash", "ask"),
+    ("echo rm -rf x | sh", "ask"),
+    ("echo -e 'ls\\nrm -rf x' | bash", "ask"),
+    ("printf '%s\\n' 'git reset --hard' | sh", "ask"),
+    ("printf '%s ' rm -rf x | sh", "ask"),
+    ("printf 'rm -rf %s\\n' x | sh", "ask"),
+    ("echo ls\\; rm -rf x | bash", "ask"),
+    ("echo 'rm -rf x' | tee log | bash -x", "ask"),
+    ("{ echo ls; echo 'rm -rf x'; } | bash", "ask"),
+    ("echo 'rm -rf x' | (cd src; bash)", "ask"),
+    ("echo 'rm -rf x' | sudo -u me bash", "ask"),
+    ("echo 'rm -rf x' | env A=1 /bin/bash -s -- one", "ask"),
+    ("echo 'rm -rf x' | bash 2>&1", "ask"),
+    ("echo 'rm -rf x' | bash > log", "ask"),
+    ("echo 'rm -rf x' | bash -o pipefail", "ask"),
+    ("echo 'rm -rf x' | bash /dev/stdin", "ask"),
+    ("echo 'rm -rf x' | source /dev/stdin", "ask"),
+    ("cat <<< 'rm -rf x' | sh", "ask"),
+    ("cat <<<'rm -rf x' | sh", "ask"),
+    ("bash <<<'rm -rf x'", "ask"),
+    ("bash <(echo rm -rf x)", "ask"),
+    ("source <(echo rm -rf x)", "ask"),
+    ("echo \"echo 'rm -rf x' | sh\" | bash", "ask"),
+    ("echo 'kubectl delete ns web' | bash", "deny"),
+    ("echo 'ls -la' | bash", "allow"),
+    ("echo 'rm -rf x' | bash run.sh", "allow"),
+    ("echo 'rm -rf x' | bash -c 'cat'", "allow"),
+    ("echo 'rm -rf x' | grep sh", "allow"),
+    ("echo 'rm -rf x' > notes.md; bash run.sh", "allow"),
+    ("bash <<'EOF'\necho 'rm -rf x'\nEOF", "allow"),
+    ("echo 'rm -rf x'; bash <<'EOF'\nls\nEOF", "allow"),
+    ("echo 'use bash' ; echo 'rm -rf x'", "allow"),
+    ("cat run.sh | bash", "allow"),
+    ("eval true '&&' rm -rf src", "ask"),
+    ("eval true \\; git reset --hard", "ask"),
+    ("eval echo a '|' xargs rm", "ask"),
+    ("eval echo 'a; b'", "allow"),
     ("command -v rm", "allow"),
     ("time ls", "allow"),
 ]
