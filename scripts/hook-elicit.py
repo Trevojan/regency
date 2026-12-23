@@ -37,14 +37,15 @@ import elicit  # noqa: E402
 
 
 def open_store(event):
-    """The store when it holds elicitation sessions; None otherwise (no file is created for a pop-up)."""
+    """The store when an elicitation session is open in it; None otherwise (nothing is written for a pop-up)."""
     vdir = wire.virtual_dir(wire.repo_root(Path(event.get("cwd") or os.getcwd())))
     db = vdir / "index.sqlite" if vdir else None
     if not db or not db.is_file():
         return None
     con = sqlite3.connect(str(db), timeout=10)
     try:
-        found = con.execute("SELECT 1 FROM sqlite_master WHERE name='elicit_sessions'").fetchone()
+        found = (con.execute("SELECT 1 FROM sqlite_master WHERE name='elicit_sessions'").fetchone()
+                 and con.execute("SELECT 1 FROM elicit_sessions WHERE status='open' LIMIT 1").fetchone())
     finally:
         con.close()
     return elicit.Store(vdir.parent.parent.parent) if found else None
@@ -64,12 +65,20 @@ def locate(store, q_in):
     return elicit.locate_question(store, q_in.get("header"), q_in.get("question"), labels(q_in))
 
 
+def unusable(store, q_in):
+    return elicit.broken_owner(store, q_in.get("header"), labels(q_in))
+
+
 def pre(event, store):
-    denials = []
+    denials, unread = [], None
     filled = wire.tool_input(event).get("answers")
     for q_in in questions(event):
         hit = locate(store, q_in)
         if not hit:
+            certain, why = unusable(store, q_in) or (False, None)
+            if certain:
+                denials.append(why)
+            unread = unread or why
             continue
         sess, schema, q = hit
         sid = sess["session_id"]
@@ -105,22 +114,31 @@ def pre(event, store):
             denials.append(f"{q['id']} must be asked as the engine renders it: \"{want['question']}\" with options "
                            + ", ".join(o["label"] for o in want["options"])
                            + f" (python scripts/elicit.py next --session {sid})")
-    return wire.permission("deny", "elicitation: " + " | ".join(denials)) if denials else None
+    if denials:
+        return wire.permission("deny", "elicitation: " + " | ".join(denials))
+    return wire.permission("ask", f"elicitation: {unread}; whether this pop-up is one of its questions cannot be told, "
+                                  "and its answer would not be recorded") if unread else None
 
 
 def post(event, store):
-    engine = []
+    engine, lost = [], []
     for q_in in questions(event):
         hit = locate(store, q_in)
         if hit:
             engine.append((q_in, hit))
+        else:
+            certain, why = unusable(store, q_in) or (False, None)
+            if why:
+                lost.append(f"\"{q_in.get('header')}\" "
+                            + ("NOT recorded: " if certain else "NOT recorded, if it is an engine question: ") + why)
     if not engine:
-        return None
+        return wire.context("PostToolUse", wire.one_line("elicitation", *lost)) if lost else None
     got = wire.popup_answers(event, [str(q_in.get("question", "")) for q_in, _ in engine])
     if not got:
-        return wire.context("PostToolUse", "elicitation · no answers reached the hook from this surface: nothing was "
-                                           "confirmed; the questions stay eligible")
-    parts, last = [], None
+        return wire.context("PostToolUse", wire.one_line(
+            "elicitation", "no answers reached the hook from this surface: nothing was confirmed; the questions stay "
+            "eligible", *lost))
+    parts, last = lost, None
     for q_in, (sess, schema, q) in engine:
         raw = got.get(str(q_in.get("question", "")))
         if raw is None:
@@ -129,13 +147,15 @@ def post(event, store):
         try:
             r = elicit.record_answer(store, sess["session_id"], q["id"], raw)
             shown = elicit.label_of(schema, q["slot"], r["canonical_value"])
-            line = f"{q['slot']} = {shown} {r['event']} (revision {r['current_revision']})"
+            line = f"{q['slot']} = {shown} {r['event']} (revision {r['current_revision']}) in {sess['session_id']}"
             if r["invalidated_parameters"]:
                 line += " · invalidated: " + ", ".join(r["invalidated_parameters"])
             parts.append(line)
             last = (sess["session_id"], r)
         except elicit.Refused as e:
             parts.append(f"{q['id']} refused: {e}")
+        except (elicit.NoStore, sqlite3.Error, OSError, ValueError) as e:
+            parts.append(f"{q['id']} NOT recorded ({type(e).__name__}: {e}): ask it again")
     tail = ""
     if last:
         sid, r = last
@@ -148,11 +168,23 @@ def respond(event):
     name = event.get("hook_event_name")
     if event.get("tool_name") != "AskUserQuestion" or name not in ("PreToolUse", "PostToolUse") or not questions(event):
         return None
+    if name == "PreToolUse":
+        return decide(event, pre)
+    try:
+        return decide(event, post)
+    except Exception as e:  # noqa: BLE001 - after the pop-up nothing can be blocked: the agent must be told
+        sys.stderr.write(f"regency hook error: {type(e).__name__}: {e}\n")
+        return wire.context("PostToolUse", f"elicitation · unprotected: the hook failed ({type(e).__name__}: {e}); an "
+                                           "answer to an engine question may not be recorded: check python "
+                                           "scripts/elicit.py status before using it")
+
+
+def decide(event, phase):
     store = open_store(event)
     if store is None:
         return None
     try:
-        return pre(event, store) if name == "PreToolUse" else post(event, store)
+        return phase(event, store)
     finally:
         store.close()
 
@@ -315,6 +347,48 @@ def selftest():
         s.close()
         cases.append((respond(ev("PreToolUse", verbatim, gap)) is None,
                       "D3. the engine's own rendering of a prompt holding a double space or a line break is allowed"))
+
+        def damaged(name, definition):
+            base = wire.build_fixture(Path(tmp) / name)
+            s = elicit.Store(base)
+            broken_sid = elicit.start(s, elicit.load_file(elicit.EXAMPLE), "broken")["session_id"]
+            asked = elicit.next_questions(s, broken_sid)["ask"]["questions"]
+            s.con.execute(f"UPDATE elicit_schemas SET definition={definition}")
+            s.close()
+            return base, broken_sid, asked
+
+        base, sid_b, asked = damaged("damaged", "replace(definition, 'Which rule', 'Which law')")
+        answer = {"questions": asked, "answers": {asked[0]["question"]: "B"}}
+        before, after = respond(ev("PreToolUse", asked, base)), respond(ev("PostToolUse", asked, base, tool_input=answer))
+        cases.append((respond(ev("PreToolUse", [plain], base)) is None and respond(ev("PostToolUse", [plain], base)) is None
+                      and verdict(before) == "deny" and f"reset --session {sid_b}" in json.dumps(before)
+                      and "NOT recorded" in ctx(after),
+                      "D9. a broken session holds back only its own question, before and after; both name its way out"))
+        s = elicit.Store(base)
+        same = elicit.start(s, elicit.load_file(elicit.EXAMPLE), "broken")["session_id"]
+        s.close()
+        respond(ev("PostToolUse", asked, base, tool_input=answer))
+        cases.append((same == sid_b and respond(ev("PreToolUse", [plain], base)) is None
+                      and values(base, sid_b) == {"rule": ("B", "confirmed")},
+                      "D9. starting the same schema and task again repairs the session and resumes it"))
+        base, sid_b, asked = damaged("unreadable", "'{'")
+        cases.append((verdict(respond(ev("PreToolUse", [plain], base))) == "ask"
+                      and "if it is an engine question" in ctx(respond(ev("PostToolUse", [plain], base))),
+                      "D9. a definition that cannot be read: the pop-up goes to the Regent as an ask, and says why"))
+        s = elicit.Store(base)
+        elicit.reset(s, sid_b)
+        s.close()
+        cases.append((respond(ev("PreToolUse", [plain], base)) is None, "D9. a broken session can be reset, and then holds nothing"))
+        db = base / ".guidelines/.shortcuts/.virtual/index.sqlite"
+        ignore = db.parent / ".gitignore"
+        ignore.unlink()
+        raw = db.read_bytes()
+        quiet = [respond(ev(p, [plain], base)) for p in ("PreToolUse", "PostToolUse")]
+        cases.append((quiet == [None, None] and db.read_bytes() == raw and not ignore.exists(),
+                      "DEF-1. with no session open, a pop-up writes nothing: the store and its folder stay as they were"))
+        db.write_bytes(b"not a database" * 100)
+        cases.append(("unprotected" in ctx(respond(ev("PostToolUse", [plain], base))),
+                      "D9. a store the hook cannot open after the pop-up is said in the context line, not to stderr alone"))
         return wire.check(cases)
 
 

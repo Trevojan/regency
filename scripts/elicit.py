@@ -447,8 +447,24 @@ class Store:
                                  "AND reopened IS NOT NULL", (sid,))}
 
     def open_sessions(self):
-        rows = self.con.execute("SELECT * FROM elicit_sessions WHERE status='open'").fetchall()
-        return [(dict(r), self.schema_of(r["schema_hash"])) for r in rows]
+        """(sound, broken): [(session, schema)] and [(session, reason, header -> option labels or None)]. A broken
+        session's stored schema fails its hash or its rules; None says its definition cannot be read at all."""
+        sound, broken = [], []
+        for r in self.con.execute("SELECT * FROM elicit_sessions WHERE status='open'").fetchall():
+            try:
+                sound.append((dict(r), self.schema_of(r["schema_hash"])))
+            except (Refused, NoStore, ValueError) as e:
+                broken.append((dict(r), str(e), self.stored_chips(r["schema_hash"])))
+        return sound, broken
+
+    def stored_chips(self, h):
+        """{header: its option labels} from a definition that failed its check: good only to say whose a pop-up is."""
+        row = self.con.execute("SELECT definition FROM elicit_schemas WHERE hash=? AND status='active'", (h,)).fetchone()
+        try:
+            return {q["header"].strip().lower(): {label_key(o["label"]) for o in q["options"]}
+                    for q in json.loads(row["definition"])["questions"]}
+        except (ValueError, TypeError, KeyError, AttributeError):
+            return None
 
     def last_presented(self, sid, qid):
         """The event id of the session's latest rendering of the question (`next`); 0 when it never rendered it."""
@@ -470,7 +486,9 @@ def start(store, schema, task):
         raise Refused("the schema is refused: " + " · ".join(bad[:8]))
     h, now = schema_hash(schema), wire.now()
     with store.tx() as con:
-        con.execute("INSERT OR IGNORE INTO elicit_schemas VALUES(?,?,?,?,?,?)",
+        # the hash names the definition, so writing it again can only put back one that was damaged
+        con.execute("INSERT INTO elicit_schemas VALUES(?,?,?,?,?,?) ON CONFLICT(hash, status) DO UPDATE SET "
+                    "definition=excluded.definition",
                     (h, "active", schema["schema"], schema["version"], canon_json(schema), now))
         row = con.execute("SELECT * FROM elicit_sessions WHERE status='open' AND schema_id=? AND task_id=?",
                           (schema["schema"], task)).fetchone()
@@ -729,8 +747,15 @@ def reopen(store, sid, qid, because):
 
 
 def reset(store, sid):
+    """Close the session it names, a broken one included: its state is kept and no longer asked."""
+    if not SESSION.match(sid or ""):
+        raise Refused("reset closes only the session it names: --session EL-####")
     with store.tx() as con:
-        sess, _ = store.session(sid)
+        sess = con.execute("SELECT * FROM elicit_sessions WHERE session_id=?", (sid,)).fetchone()
+        if sess is None:
+            raise NoStore("no such elicitation session")
+        if sess["status"] != "open":
+            raise Refused(f"{sid} is {sess['status']}")
         con.execute("UPDATE elicit_sessions SET status='closed', updated_at=? WHERE session_id=?",
                     (wire.now(), sess["session_id"]))
         store.event(sess["session_id"], "session_reset", sess["task_id"])
@@ -741,6 +766,22 @@ def label_key(label):
     return RECOMMENDED.sub("", str(label)).strip().casefold()
 
 
+def broken_owner(store, header, labels):
+    """Why an entry no sound session holds cannot be trusted: the open session whose stored schema is damaged and
+    whose question it looks like (its header, only its option labels). (certain, reason) or None; not certain when
+    a definition cannot be read, so no entry can be told to be its own."""
+    want, picked, unread = str(header or "").strip().lower(), {label_key(x) for x in labels or []}, None
+    for sess, why, chips in store.open_sessions()[1]:
+        sid = sess["session_id"]
+        reason = (f"{sid} is broken ({why}): python scripts/elicit.py start <its schema> --task \"{sess['task_id']}\" "
+                  f"repairs it, reset --session {sid} closes it")
+        if chips is None:
+            unread = unread or (False, reason)
+        elif picked and picked <= chips.get(want, set()):
+            return True, reason
+    return unread
+
+
 def locate_question(store, header, text=None, labels=None):
     """(session, schema, question) an AskUserQuestion entry stands for; None when it stands for no open session's
     question. It stands for one when it carries the question's header and either the wording the engine renders for
@@ -749,7 +790,7 @@ def locate_question(store, header, text=None, labels=None):
     want, words = str(header or "").strip().lower(), spoken(text)
     picked = {label_key(x) for x in labels or []}
     found = []
-    for sess, schema in store.open_sessions():
+    for sess, schema in store.open_sessions()[0]:
         q = next((x for x in schema["questions"] if x["header"].strip().lower() == want), None)
         if q is None:
             continue
@@ -777,8 +818,8 @@ def cli(argv):
     s = sub.add_parser("start")
     s.add_argument("schema")
     s.add_argument("--task", required=True)
-    for name in ("status", "reset"):
-        sub.add_parser(name).add_argument("--session")
+    sub.add_parser("status").add_argument("--session")
+    sub.add_parser("reset").add_argument("--session", required=True)
     n = sub.add_parser("next")
     n.add_argument("--session")
     n.add_argument("--wave", type=int, default=1)
