@@ -78,6 +78,14 @@ class Refused(ValueError):
     """A deterministic refusal: the state is left exactly as it was."""
 
 
+class Rejected(Refused):
+    """An answer refused by the engine's rules: accept() counts it once the transaction it stopped is undone."""
+
+    def __init__(self, why, sid):
+        super().__init__(why)
+        self.sid = sid
+
+
 class NoStore(RuntimeError):
     """No .shortcuts/.virtual here, or no such session: nothing to read or write."""
 
@@ -225,6 +233,12 @@ def problems(schema):
             out += cond_problems(q["when"], f"{where}.when")
     if out:
         return out
+    for q in qs:
+        for o in q["options"] if q.get("multi") else []:
+            rest = set().union(*(comma_parts(x) for x in q["options"] if x is not o))
+            if "," in o["label"] + o["value"] and comma_parts(o) & rest:
+                out.append(f"{q['id']}: '{o['label']}' holds a comma and shares a part with another option: a multi "
+                           "answer could not be told apart")
     owned = set(slots) | set(inputs)
     for q in qs:
         for d in sorted(deps(q)):
@@ -571,20 +585,29 @@ def next_questions(store, sid=None, wave=1):
                                         if v["status"] == "blocked" and "waits_on" in v["detail"]}}
 
 
+def comma_key(text):
+    """An option as an answer is compared with it: no recommendation mark, no case, spacing aside, around commas too."""
+    return re.sub(r"\s*,\s*", ",", label_key(spoken(text)))
+
+
+def comma_parts(option):
+    return {p for key in ("value", "label") for p in comma_key(option[key]).split(",") if p}
+
+
 def normalise(q, raw, shown):
     """The canonical value of an answer: an option's value, a sorted list for multi, typed text only if allowed."""
     if isinstance(raw, list):
         raw = ",".join(str(x) for x in raw)
-    text = " ".join(str(raw).split())
+    text = spoken(raw)
     if not text or len(text) > VALUE_MAX:
         raise Refused(f"{q['id']}: an answer is 1-{VALUE_MAX} characters")
     by = {}
     for o in shown:
-        by[o["value"].casefold()] = o["value"]
-        by[RECOMMENDED.sub("", o["label"]).casefold()] = o["value"]
+        by[comma_key(o["value"])] = o["value"]
+        by[comma_key(o["label"])] = o["value"]
 
     def one(t):
-        return by.get(RECOMMENDED.sub("", t).strip().casefold())
+        return by.get(comma_key(t))
 
     if not q.get("multi"):
         v = one(text)
@@ -593,10 +616,15 @@ def normalise(q, raw, shown):
         if q.get("other"):
             return text
         raise Refused(f"{q['id']}: '{text}' is not one of " + ", ".join(o["label"] for o in shown))
-    picked, rest = [], []
-    for part in [p.strip() for p in text.split(",") if p.strip()]:
-        v = one(part)
-        (picked if v is not None else rest).append(v if v is not None else part)
+    picked, rest, parts = [], [], [p.strip() for p in text.split(",") if p.strip()]
+    while parts:
+        # a label may hold commas itself: the longest run of parts that is an option is that option
+        size = next((n for n in range(len(parts), 0, -1) if one(", ".join(parts[:n])) is not None), 0)
+        if size:
+            picked.append(one(", ".join(parts[:size])))
+        else:
+            rest.append(parts[0])
+        parts = parts[size or 1:]
     if rest and not q.get("other"):
         raise Refused(f"{q['id']}: '{', '.join(rest)}' is not among " + ", ".join(o["label"] for o in shown))
     out = sorted(set(picked)) + ([" ".join(", ".join(rest).split())] if rest else [])
@@ -621,17 +649,37 @@ def dependents(schema, slot):
 
 
 def accept(store, sid, key, raw, source, note=None):
-    """Validate and accept one answer; invalidate only the transitive dependents of a changed value; one transaction."""
+    """Validate and accept one answer; invalidate only the transitive dependents of a changed value; one transaction.
+    A refusal undoes that transaction, so it is counted in one of its own."""
     if source not in SOURCES:
         raise Refused(f"source '{source}' is not one of {', '.join(SOURCES)}")
+    try:
+        return transition(store, sid, key, raw, source, note)
+    except Rejected as e:
+        with store.tx():
+            store.event(e.sid, "answer_rejected", key, {"source": source, "why": str(e)})
+        raise
+
+
+def input_question(schema, slot):
+    """A slot of the schema's `inputs`, as the question a script answers: any text, read by nothing above it."""
+    if slot not in (schema.get("inputs") or {}):
+        return None
+    return {"id": slot, "slot": slot, "prompt": "", "options": [], "other": True, "derived": True}
+
+
+def transition(store, sid, key, raw, source, note):
     with store.tx():
         sess, schema, params, presented, states = snapshot(store, sid)
         sid = sess["session_id"]
-        q = next((x for x in schema["questions"] if key in (x["id"], x["slot"])), None)
+        given = input_question(schema, key) if source == "derived" else None
+        q = given or next((x for x in schema["questions"] if key in (x["id"], x["slot"])), None)
         try:
             if q is None:
-                raise Refused(f"'{key}' is neither a question nor a slot of {schema['schema']}")
-            st = states[q["id"]]
+                raise Refused(f"'{key}' is an input: only a script fills it (--source derived)"
+                              if input_question(schema, key) else
+                              f"'{key}' is neither a question nor a slot of {schema['schema']}")
+            st = {"status": "eligible", "options": []} if given else states[q["id"]]
             if st["status"] in ("blocked", "skipped"):
                 raise Refused(f"{q['id']} is {st['status']}: " + canon_json(st["detail"]))
             shown = [o for o in q["options"] if o["value"] in st["options"]]
@@ -639,10 +687,12 @@ def accept(store, sid, key, raw, source, note=None):
             target = SOURCES[source]
             if source == "derived" and not q.get("derived"):
                 raise Refused(f"{q['id']}: the schema does not let a script derive '{q['slot']}'")
+            cur = params.get(q["slot"])
+            if source == "derived" and cur and cur["status"] == "confirmed" and (
+                    cur["value"] != value or st["status"] == "reopened"):
+                raise Refused(f"{q['slot']} holds the Regent's confirmed answer: only their next answer replaces it")
         except Refused as e:
-            store.event(sid, "answer_rejected", key, {"source": source, "why": str(e)})
-            raise
-        cur = params.get(q["slot"])
+            raise Rejected(str(e), sid) from e
         fp = fingerprint(q, params)
         result = {"success": True, "session_id": sid, "task_id": sess["task_id"], "accepted_parameter": q["slot"],
                   "canonical_value": value, "invalidated_parameters": [], "invalidated_questions": []}
@@ -654,6 +704,8 @@ def accept(store, sid, key, raw, source, note=None):
                 "validation": "ok", "fingerprint": fp}
         if note:
             prov["note"] = shown_text(note)
+        if cur and cur["provenance"].get("history"):
+            prov["history"] = cur["provenance"]["history"]
         if cur and cur["value"] == value:
             keep = cur["status"] in RESOLVED and cur["fingerprint"] == fp and RANK[cur["status"]] >= RANK[target]
             if keep:
@@ -672,9 +724,11 @@ def accept(store, sid, key, raw, source, note=None):
                           "value=excluded.value, status=excluded.status, revision=excluded.revision, "
                           "provenance=excluded.provenance, fingerprint=excluded.fingerprint",
                           (sid, q["slot"], canon_json(value), target, revision, canon_json(prov), fp))
-        store.con.execute("INSERT INTO elicit_questions(session_id, question_id, answered_at, fingerprint) VALUES(?,?,?,?) "
-                          "ON CONFLICT(session_id, question_id) DO UPDATE SET answered_at=excluded.answered_at, "
-                          "fingerprint=excluded.fingerprint, reopened=NULL", (sid, q["id"], prov["at"], fp))
+        if not given:
+            store.con.execute("INSERT INTO elicit_questions(session_id, question_id, answered_at, fingerprint) "
+                              "VALUES(?,?,?,?) ON CONFLICT(session_id, question_id) DO UPDATE SET "
+                              "answered_at=excluded.answered_at, fingerprint=excluded.fingerprint, reopened=NULL",
+                              (sid, q["id"], prov["at"], fp))
         store.event(sid, {"confirmed": "answer_accepted", "derived": "parameter_derived",
                           "proposed": "parameter_proposed"}[target], q["slot"],
                     {"value": value, "previous": cur["value"] if cur else None, "revision": revision, "source": source})
@@ -878,6 +932,72 @@ def cli(argv):
     finally:
         if store:
             store.close()
+
+
+# ---------- selftest: what an answer may do, and whose it is ----------------------------------
+
+def refused(call, *args):
+    try:
+        call(*args)
+        return ""
+    except Refused as e:
+        return str(e)
+
+
+def selftest_answers(tmp, schema):
+    s, cases = Store(wire.build_fixture(tmp / "answers")), []
+    sid = start(s, schema, "answers")["session_id"]
+    why = [refused(record_answer, s, sid, "Q_RULE", "C"), refused(record_answer, s, sid, "Q_BASE", "X1"),
+           refused(accept, s, sid, "nobody", "x", "agent")]
+    cases.append((all(why) and status(s, sid)["metrics"]["answer_rejected"] == 3 and s.params(sid) == {},
+                  "D5. every refused answer is counted, and changes no state"))
+    record_answer(s, sid, "Q_RULE", "A")
+    record_answer(s, sid, "Q_BASE", "X1")
+    reopen(s, sid, "Q_RULE", "the Regent: rule B")
+    record_answer(s, sid, "Q_RULE", "B")
+    record_answer(s, sid, "Q_BASE", "Z1")
+    kept = s.params(sid)["base_option"]["provenance"].get("history", [])
+    accept(s, start(s, schema, "other")["session_id"], "Q_RULE", "A", "agent")
+    cases.append(([h["was"] for h in kept] == ["X1"], "D12. a slot answered again keeps its history"))
+    cases.append((refused(reset, s, None) != "" and len(s.open_sessions()[0]) == 2,
+                  "D6. reset without a session closes none"))
+
+    wide = json.loads(json.dumps(schema))
+    wide["schema"], wide["inputs"] = "wide", {"env": "read from the machine"}
+    rule, base, release = wide["questions"][:3]
+    rule["derived"] = True
+    base["prompt"] = "On {env}, for rule {rule}, which base?"
+    release["options"][0].update(label="Soon,  in May (recommended)")
+    sid = start(s, wide, "wide")["session_id"]
+    record_answer(s, sid, "Q_RULE", "A")
+    over = refused(accept, s, sid, "rule", "B", "derived")
+    same = accept(s, sid, "rule", "A", "derived")
+    reopen(s, sid, "Q_RULE", "the Regent: think again")
+    again = refused(accept, s, sid, "rule", "A", "derived")
+    cases.append(("confirmed" in over and same["event"] == "unchanged" and "confirmed" in again
+                  and s.params(sid)["rule"]["status"] == "confirmed"
+                  and status(s, sid)["questions"]["Q_RULE"]["status"] == "reopened",
+                  "D8. a script never replaces the Regent's confirmed answer, nor answers what they reopened"))
+    waits = status(s, sid)["unresolved_dependencies"].get("Q_BASE")
+    typed = [refused(accept, s, sid, "env", "linux", "agent"), refused(record_answer, s, sid, "env", "linux")]
+    accept(s, sid, "env", "linux", "derived")
+    shown = {q["header"]: q["question"] for q in next_questions(s, sid, 4)["ask"]["questions"]}
+    cases.append((waits == ["env"] and all(typed) and shown.get(base["header"]) == "On linux, for rule A, which base?",
+                  "D7. an input is filled by a script alone, and the question that reads it is asked"))
+    record_answer(s, sid, "Q_BASE", "X1")
+    moved = accept(s, sid, "env", "windows", "derived")["invalidated_parameters"]
+    cases.append((moved == ["base_option"], "D7. an input that changes value invalidates what read it, nothing else"))
+    record_answer(s, sid, "Q_RELEASE", "Soon, in May, Y2")
+    both = s.params(sid)["release_option"]["value"]
+    record_answer(s, sid, "Q_RELEASE", ["Y2"])
+    cases.append((both == ["X2", "Y2"] and s.params(sid)["release_option"]["value"] == ["Y2"]
+                  and refused(record_answer, s, sid, "Q_RELEASE", "Soon") != "",
+                  "D11. a multi label holding a comma is chosen whole, and never by one of its parts"))
+    release["options"][1]["label"] = "In May"
+    cases.append((any("could not be told apart" in p for p in problems(wide)),
+                  "D11. a comma label sharing a part with another option is refused by check"))
+    s.close()
+    return cases
 
 
 # ---------- selftest ------------------------------------------------------------------------
@@ -1095,6 +1215,7 @@ def selftest():
         cases.append((hit is not None and hit[0]["session_id"] == first_sid,
                       "D3. a prompt holding a double space or a line break is matched as the pop-up shows it"))
         sp.close()
+        cases += selftest_answers(Path(tmp), schema)
         try:
             Store(wire.build_fixture(Path(tmp) / "bare", with_virtual=False))
             cases.append((False, "no .virtual: no state is invented"))
