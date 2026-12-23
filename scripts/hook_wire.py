@@ -297,12 +297,16 @@ HARNESS_OPEN = re.compile(rf"(?i)(?:{HARNESS_TAG})$")
 HARNESS_CLOSE = re.compile(rf"(?i)</(?:{HARNESS_TAG})(?:\s[^<>]*)?>")
 
 
+MACHINE_LINE = re.compile(r"(?m)^[ \t]*(?:\[SYSTEM NOTIFICATION\b|\[Subagent hand-back\]|Another Claude session sent a message:)")
+
+
 def regent_text(prompt):
     """The Regent's own words. What a tag encloses is someone else's: a reminder, a paste, a command's output, a subagent's
     report (it reaches UserPromptSubmit as <agent-message>). So a block goes from its name's first opening to its last
     closing, which a planted closing tag cannot end early; text the Regent typed between two blocks of one name goes too.
     A harness tag left open takes the rest of the message, one closed with no opening takes what came before it, and any
-    other tag left open stays, because '<why>' is how people write a placeholder. Every doubt reads less as theirs: a verb,
+    other tag left open stays, because '<why>' is how people write a placeholder. A line that opens as the harness opens a
+    notice of its own, outside any tag (MACHINE_LINE), takes the rest of the message with it. Every doubt reads less as theirs: a verb,
     a confirmation or a grant is lost and asked for again, never gained."""
     text, typed, at, open_only = prompt or "", [], 0, set()
     while True:
@@ -327,7 +331,9 @@ def regent_text(prompt):
             at = m.end()
     text = "".join(typed)
     orphans = list(HARNESS_CLOSE.finditer(text))
-    return (text[orphans[-1].end():] if orphans else text).strip()
+    text = text[orphans[-1].end():] if orphans else text
+    machine = MACHINE_LINE.search(text)
+    return (text[:machine.start()] if machine else text).strip()
 
 
 def unattended():

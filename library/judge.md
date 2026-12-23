@@ -146,7 +146,8 @@ Only the Regent (conventions §1). Two ways in, both read by hooks from sources 
    `grant: delete, discard Herança/** for repo -- the old layout goes`. Every line that opens with `grant:` counts,
    in any message length; a quoted, listed or fenced line does not. Only the Regent's own words count, so nothing a tag
    encloses does: a reminder, a subagent's report, a command's output, from a block's first opening to its last closing,
-   and a harness tag left open takes the rest of the message. It fails closed: a message holding a `<paste…` tag records
+   and a harness tag left open takes the rest of the message, as does a line that opens as the harness's own notice does
+   (`[SYSTEM NOTIFICATION`, `[Subagent hand-back]`, `Another Claude session sent a message:`). It fails closed: a message holding a `<paste…` tag records
    none. The hook says how many lines it did not read. This way works on every surface.
 2. **The Judge's pop-up** (`hook-judge.py`): one `AskUserQuestion` question per grant, header `JD grant`, the grant
    in one backtick span, options `Session` · `Repo` · `This machine` · `No` (a typed `.md` path picks a file). The
