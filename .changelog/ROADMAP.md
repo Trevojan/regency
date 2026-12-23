@@ -116,6 +116,7 @@ Decisions taken while writing the Manual, waiting to be applied (dated; the sour
 | N14 | projects already carrying the old step letter in ledgers, Orders and trailers | a migration step rewrites regency-owned shapes, or history stays and new ids use `S##` |
 | N18 | `main`'s ruleset wants signed commits and a linear history; the re-authored history is unsigned and holds one merge (`053f97d`), so every push of `main` bypasses it | sign from now on and re-sign the history, or drop those two rules |
 | N32 | a download, a file or a decoder piped into a shell (`curl … \| sh`, `cat x.sh \| bash`, `base64 -d \| bash`) runs with no ask: the guards read only what the line itself prints | leave it, as `bash x.sh` is not asked about; or ask only where the text comes from the network or a decoder |
+| N33 | a session opened in the folder above several clones (every thread of a cloud project with more than one repository) gets no pre-push check: `hook-refs.py` writes only inside a repository (the Regent, 2026-11-06), so only the text guard stands over `main` there | write the setting in that folder's `.claude/settings.local.json`, with the check in one clone's git folder; or leave it to the text guard and `main`'s ruleset |
 
 Closed 2026-12-09: N31 (the Regent: the Difficulty scale is renamed, now `X1`–`X3`, so the legacy level-name check
 no longer reads it as a level).
