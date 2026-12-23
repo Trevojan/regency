@@ -24,6 +24,7 @@ Pure standard library (sqlite3), Python 3.14+.
 """
 import argparse
 import collections
+import datetime
 import hashlib
 import json
 import os
@@ -435,7 +436,8 @@ class Store:
         if sid is not None and not SESSION.match(sid):
             raise Refused(f"'{sid}' is not a session id (EL-####)")
         sql = "SELECT * FROM elicit_sessions" + (" WHERE session_id=?" if sid else
-                                                  " WHERE status='open' ORDER BY updated_at DESC, session_id DESC")
+                                                  " WHERE status='open' ORDER BY CAST(strftime('%s', updated_at) AS INTEGER)"
+                                                  " DESC, CAST(substr(session_id, 4) AS INTEGER) DESC")
         row = self.con.execute(sql, (sid,) if sid else ()).fetchone()
         if row is None:
             raise NoStore(f"no {'such' if sid else 'open'} elicitation session")
@@ -820,6 +822,11 @@ def label_key(label):
     return RECOMMENDED.sub("", str(label)).strip().casefold()
 
 
+def instant(stamp):
+    """A stored local time as one point in time: two stamps compare right across a clock change."""
+    return datetime.datetime.fromisoformat(stamp).timestamp()
+
+
 def broken_owner(store, header, labels):
     """Why an entry no sound session holds cannot be trusted: the open session whose stored schema is damaged and
     whose question it looks like (its header, only its option labels). (certain, reason) or None; not certain when
@@ -854,7 +861,8 @@ def locate_question(store, header, text=None, labels=None):
             worded = False
         optioned = bool(picked) and picked <= {label_key(o["label"]) for o in q["options"]}
         if worded or optioned:
-            rank = (worded, store.last_presented(sess["session_id"], q["id"]), sess["updated_at"], sess["session_id"])
+            rank = (worded, store.last_presented(sess["session_id"], q["id"]), instant(sess["updated_at"]),
+                    int(sess["session_id"][3:]))
             found.append((rank, sess, schema, q))
     if not found:
         return None
@@ -996,6 +1004,48 @@ def selftest_answers(tmp, schema):
     release["options"][1]["label"] = "In May"
     cases.append((any("could not be told apart" in p for p in problems(wide)),
                   "D11. a comma label sharing a part with another option is refused by check"))
+    s.close()
+    return cases
+
+
+def selftest_ownership(tmp, schema):
+    """The four rules of elicitation.md §5, each holding where every later rule says otherwise (QA S1-S4, D24)."""
+    s, cases = Store(wire.build_fixture(tmp / "ownership")), []
+    a, b = (start(s, schema, t)["session_id"] for t in ("task-a", "task-b"))
+
+    def stamp(sid, at):
+        s.con.execute("UPDATE elicit_sessions SET updated_at=? WHERE session_id=?", (at, sid))
+
+    def owner(q):
+        return locate_question(s, q["header"], q["question"], [o["label"] for o in q["options"]])[0]["session_id"]
+
+    rule = {"header": schema["questions"][0]["header"], "question": schema["questions"][0]["prompt"],
+            "options": schema["questions"][0]["options"]}
+    stamp(a, "2026-12-01T10:00:00+00:00")
+    stamp(b, "2026-12-01T10:00:00+00:00")
+    cases.append((owner(rule) == b, "S4. nothing else tells them apart: the higher session number"))
+    stamp(a, "2026-10-25T01:10:00+00:00")
+    stamp(b, "2026-10-25T01:50:00+01:00")
+    cases.append((owner(rule) == a and s.session()[0]["session_id"] == a,
+                  "D24. updated last is a point in time, not its text, across a clock change"))
+    next_questions(s, a)
+    next_questions(s, b)
+    next_questions(s, a)
+    stamp(b, "2026-12-01T10:00:00+00:00")
+    cases.append((owner(rule) == a, "S2, S3. the latest rendering decides, over the first one and over updated last"))
+    record_answer(s, a, "Q_RULE", "A")
+    record_answer(s, b, "Q_RULE", "B")
+    asked = next_questions(s, a)["ask"]["questions"][0]
+    next_questions(s, b)
+    cases.append((owner(asked) == a, "S1. the rendering the entry carries decides, over who rendered last"))
+    c, d = (start(s, schema, t)["session_id"] for t in ("task-c", "task-d"))
+    for sid in (a, b):
+        reset(s, sid)
+    for sid, name in ((c, "EL-9999"), (d, "EL-10000")):
+        s.con.execute("UPDATE elicit_sessions SET session_id=?, updated_at='2026-12-01T10:00:00+00:00' WHERE session_id=?",
+                      (name, sid))
+    cases.append((owner(rule) == "EL-10000" and s.session()[0]["session_id"] == "EL-10000",
+                  "D24. session numbers compare as numbers: EL-10000 is above EL-9999"))
     s.close()
     return cases
 
@@ -1215,7 +1265,7 @@ def selftest():
         cases.append((hit is not None and hit[0]["session_id"] == first_sid,
                       "D3. a prompt holding a double space or a line break is matched as the pop-up shows it"))
         sp.close()
-        cases += selftest_answers(Path(tmp), schema)
+        cases += [*selftest_answers(Path(tmp), schema), *selftest_ownership(Path(tmp), schema)]
         try:
             Store(wire.build_fixture(Path(tmp) / "bare", with_virtual=False))
             cases.append((False, "no .virtual: no state is invented"))
