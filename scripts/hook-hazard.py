@@ -2397,7 +2397,8 @@ def brace_cases(tmp, ev, verdict):
 
     asks = ("rm -rf .g{i,}t", "rm -rf src{,/../.git}", "rm -rf src{,/../../beside}", "rm -rf .g{i..i}t", "rm -rf {.git,x}",
             "rm -rf .{git,x}", "{rm,-rf,.git}", "r{m,} -rf .git", "rm -{r,f} .git", "find {src,.git} -delete",
-            "rm -rf src/{a,{b,../../.git}}", "rm -rf 'src'{,/../.git}", "bash -c 'rm -rf .g{i,}t'", "echo \"$(rm -rf .g{i,}t)\"",
+            "rm -rf src/{a,{b,../../.git}}", "rm -rf 'src'{,/../.git}", "rm -rf 'src'/'a b'{,/../../../beside}",
+            "bash -c 'rm -rf .g{i,}t'", "echo \"$(rm -rf .g{i,}t)\"",
             "rm -rf x{1..9999}", "rm -rf ${d}/{a,b}", "cd src{,} && rm -rf ../.git",
             "rm -rf ~+/.git", "rm -rf ~+/", "rm -rf ~+/.[^.]*", "cd src && rm -rf ~+/../.git", "rm -rf ~-/*", "rm -rf ~-",
             "rm -rf ~+1/x")
