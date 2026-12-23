@@ -21,6 +21,7 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -131,16 +132,23 @@ def cut(repo, manifest, build=False):
     if not sha:
         raise LaneError(f"`{m.get('sha')}` is not a commit here")
     m = dict(m, sha=sha, at=wire.now())
-    git(repo, "tag", "-a", "--cleanup=verbatim", m["id"], sha, "-F", "-", data=tag_text(m).encode("utf-8"))
     out = repo / OUT
+    home = out / m["id"]
+    if home.exists():
+        raise LaneError(f"{wire.rel_posix(home, repo)} exists and no tag {m['id']} does: move that folder away first")
     out.mkdir(exist_ok=True)
     ignore = out / ".gitignore"
     if not ignore.is_file():
         ignore.write_text("# regency: alpha exports and builds never enter a commit (library/analytics.md §6)\n*\n",
                           encoding="utf-8")
-    home = out / m["id"]
-    export(repo, sha, home / "source")
-    (home / "MANIFEST.json").write_text(json.dumps(m, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    # the tag never moves, so it comes last, once the export is whole
+    try:
+        export(repo, sha, home / "source")
+        (home / "MANIFEST.json").write_text(json.dumps(m, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        git(repo, "tag", "-a", "--cleanup=verbatim", m["id"], sha, "-F", "-", data=tag_text(m).encode("utf-8"))
+    except BaseException:
+        shutil.rmtree(home, ignore_errors=True)
+        raise
     result = {"id": m["id"], "tag": m["id"], "sha": sha, "export": wire.rel_posix(home, repo),
               "build": "not run", "push": f"git push origin {m['id']}"}
     command = (m.get("build") or {}).get("command") or ""
@@ -213,6 +221,36 @@ def selftest():
             cases.append((False, "cut: refuses a manifest that still holds placeholders"))
         except LaneError as e:
             cases.append(("placeholders" in str(e), "cut: refuses a manifest that still holds placeholders"))
+        ready = dict(m, scope={"included": ["approve a card"], "excluded": []}, check=["open it"], limits=["none"],
+                     build={"command": "", "artefacts": []})
+        real, states = globals()["export"], []
+
+        def torn(_repo, _sha, dest):
+            dest.mkdir(parents=True)
+            raise OSError("planted: the disk is full")
+
+        def attempt():
+            try:
+                return cut(repo, ready)["tag"]
+            except (LaneError, OSError) as e:
+                return type(e).__name__
+
+        (repo / OUT).write_text("a file where the folder goes", encoding="utf-8")
+        states.append((attempt(), rev(repo, "alpha-001")))
+        (repo / OUT).unlink()
+        globals()["export"] = torn
+        try:
+            states.append((attempt(), rev(repo, "alpha-001")))
+        finally:
+            globals()["export"] = real
+        left = [p.name for p in (repo / OUT).iterdir()]
+        cases.append((not any(sha for _, sha in states) and all(tag != "alpha-001" for tag, _ in states)
+                      and left == [".gitignore"] and plan(repo)["id"] == "alpha-001",
+                      "D10. a failed export leaves no tag and no folder; the same id is cut again"))
+        (repo / OUT / "alpha-001").mkdir()
+        cases.append((attempt() == "LaneError" and not rev(repo, "alpha-001"),
+                      "D10. a folder with no tag of its own is refused before the tag, never written over"))
+        (repo / OUT / "alpha-001").rmdir()
         script = "import pathlib; pathlib.Path('bin').mkdir(); pathlib.Path('bin/app').write_text('ok')"
         m.update(scope={"included": ["approve a card"], "excluded": ["reversal"]},
                  build={"command": f'"{sys.executable}" -c "{script}"', "artefacts": ["bin/app"]},
