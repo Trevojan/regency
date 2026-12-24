@@ -321,6 +321,32 @@ BEFORE_SHELL = {"sudo", "doas", "env", "command", "builtin", "exec", "time", "no
                 "while", "until", "do"}  # what may stand before a shell, with options and their values, and leave it one
 
 
+XARGS_VALUE = {"-a", "-d", "-E", "-I", "-L", "-n", "-P", "-s", "--arg-file", "--delimiter", "--max-args", "--max-chars",
+               "--max-lines", "--max-procs", "--replace", "--process-slot-var"}
+RUNS_NEXT = {  # a program that runs the command written after it: (its options whose value is the next word, its own operands)
+    "timeout": ({"-k", "-s", "--kill-after", "--signal"}, 1), "stdbuf": ({"-i", "-o", "-e", "--input", "--output", "--error"}, 0),
+    "setsid": (set(), 0), "ionice": ({"-c", "-n", "--class", "--classdata"}, 0), "chrt": ({"-T", "-P", "-D"}, 1),
+    "taskset": (set(), 1), "unbuffer": (set(), 0), "flock": ({"-w", "-E", "--timeout", "--wait", "--conflict-exit-code"}, 1),
+    "watch": ({"-n", "--interval"}, 0), "strace": ({"-o", "-e", "-s", "-u", "-E", "-P", "-O", "-S", "-a", "-b", "-I", "-X"}, 0),
+    "ltrace": ({"-o", "-e", "-s", "-u", "-n", "-a", "-l", "-x"}, 0), "chroot": (set(), 1), "unshare": ({"-S", "-G", "-R", "-w"}, 0),
+    "numactl": ({"-i", "-N", "-m", "-C", "-p", "-l", "--interleave", "--cpunodebind", "--membind", "--physcpubind"}, 0),
+    "busybox": (set(), 0), "xvfb-run": ({"-e", "-f", "-n", "-p", "-s", "-w"}, 0), "caffeinate": ({"-t", "-w"}, 0),
+    "systemd-run": ({"-p", "-u", "-H", "-M", "-E", "--unit", "--property", "--slice", "--description", "--uid", "--gid"}, 0),
+    "parallel": (XARGS_VALUE | {"-j", "--jobs", "--colsep", "--joblog"}, 0), "entr": (set(), 0), "coproc": (set(), 0),
+    "time": ({"-o", "-f", "--output", "--format"}, 0), "nice": ({"-n", "--adjustment"}, 0), "nohup": (set(), 0),
+    "env": ({"-u", "-C", "-S", "--unset", "--chdir", "--split-string"}, 0), "exec": ({"-a"}, 0), "xargs": (XARGS_VALUE, 0)}
+RUNS_NEXT["gtimeout"] = RUNS_NEXT["timeout"]
+TEXT_RUNNERS = SHELLS | {"flock", "script", "watch", "su", "parallel"}  # what takes a command as one text (-c '...', or a word)
+
+
+def runs_text(seg):
+    """True when a segment hands a text to a shell: one of TEXT_RUNNERS among its first three words, or, behind a program
+    that runs what follows it (timeout -k 5 60 bash -c '...'), anywhere before the first word that holds a blank."""
+    head = seg[:next((i for i, t in enumerate(seg) if re.search(r"\s", t)), len(seg))]
+    led = seg and basename(seg[0]) in BEFORE_SHELL | set(RUNS_NEXT) | TEXT_RUNNERS
+    return any(basename(t).rsplit(".", 1)[0] in TEXT_RUNNERS for t in (head if led else seg[:3]))
+
+
 def reads_input(seg):
     """True when a segment is a shell that takes its commands from its input: no -c text, no script file, or -s; source
     and '.' only on the input's own file. A heredoc on it is its input, and data_only leaves that body in the line."""
@@ -329,6 +355,8 @@ def reads_input(seg):
                              or (at and re.fullmatch(r"-[A-Za-z]", seg[at - 1])
                                  and basename(seg[at]) not in STDIN_SHELLS)):
         at += 1
+    if at < len(seg) and basename(seg[at]) in RUNS_NEXT:  # timeout 5 bash: the shell after it, whatever stands between
+        at = next((i for i in range(at, len(seg)) if basename(seg[i]) in STDIN_SHELLS), at)
     if at == len(seg) or not (basename(seg[at]).rsplit(".exe", 1)[0] in STDIN_SHELLS or seg[at] in ("source", ".")) \
             or any(re.match(r"\d*<<(?!<)", t) for t in seg):
         return False
@@ -398,7 +426,7 @@ def git_pushes(cmd, depth=0):
             if "push" in t:
                 yield from git_pushes(t, depth + 1)
         # shells carrying a command string: look inside the string arguments
-        if any(basename(t).rsplit(".", 1)[0] in SHELLS for t in seg[:3]):
+        if runs_text(seg):
             for t in seg[1:]:
                 if (" " in t or "\n" in t or ";" in t) and "git" in t and "push" in t:
                     yield from git_pushes(t, depth + 1)
@@ -571,6 +599,13 @@ def hook():
 # ---------- self-test and snippet --------------------------------------------------------------
 
 CASES = [  # command, current branch, upstream branch, expected
+    ("timeout 60 git push origin main", "feat", "feat", "deny"),
+    ("timeout -k 5 -s KILL 60 bash -c 'git push origin main'", "feat", "feat", "deny"),
+    ("flock /tmp/l -c 'git push origin main'", "feat", "feat", "deny"),
+    ("watch -n 5 'git push origin main'", "feat", "feat", "deny"),
+    ("echo 'git push origin main' | timeout 60 bash", "feat", "feat", "deny"),
+    ("timeout 60 git push origin feat", "feat", "feat", "allow"),
+    ("echo a b sh 'git push origin main'", "feat", "feat", "allow"),
     ("git push origin main", "feat", "feat", "deny"),
     ("git push origin master", "feat", "feat", "deny"),
     ("git push origin feature/x", "main", "main", "allow"),

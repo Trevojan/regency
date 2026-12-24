@@ -92,9 +92,13 @@ WRITE_PREFIXES = ("create-", "delete-", "put-", "update-", "remove-", "terminate
 
 
 ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
-WRAPPERS = {"env", "eval", "command", "builtin", "exec", "time", "nohup", "nice", "xargs", "!", "if", "elif", "then", "else",
-            "while", "until", "do"}  # what may stand before a command and leave it the same command
-WRAPPER_VALUE = {"-u", "-n", "-a", "-C", "-S", "-I", "-L", "-P", "-d", "-s"}
+RUNS_NEXT = guard_push.RUNS_NEXT  # timeout, nice, env, xargs, ...: with their own options and operands
+WRAPPERS = {"eval", "command", "builtin", "!", "if", "elif", "then", "else", "while", "until", "do"} | set(RUNS_NEXT)
+# what may stand before a command and leave it the same command
+TEXT_RUNNERS = guard_push.TEXT_RUNNERS  # and what takes one as a text (-c '...')
+PLACES_NOTHING = {"xargs", "parallel", "entr", "watch", "chroot", "systemd-run"}  # and what gives it words, a time or a folder of its own
+WRITES_ITSELF = {"strace", "ltrace", "flock", "script", "watch", "su", "parallel", "entr", "chroot", "unshare", "busybox", "xvfb-run",
+                 "systemd-run", "coproc"}  # and what may write a file or run more than the command its words name
 
 
 def words(seg):
@@ -105,10 +109,12 @@ def words(seg):
             out.pop(0)
         elif name(out[0]) in WRAPPERS:
             wrapper = name(out.pop(0))
+            valued, own = RUNS_NEXT.get(wrapper, (set(), 0))
             while out and out[0].startswith("-"):
                 if wrapper == "command" and out[0] in ("-v", "-V"):
                     return []  # `command -v rm` names rm and runs nothing
-                out = out[2:] if out[0] in WRAPPER_VALUE else out[1:]
+                out = out[2:] if out[0] in valued else out[1:]
+            out = out[own:]  # timeout's 60, flock's lock file
         else:
             break
     return out
@@ -684,7 +690,7 @@ def acts(command, cwd, depth=0, root=None, deadline=None, physical=False, makes=
                     out += acts(t, here, depth + 1, root, deadline, physical, makes, line)
             for inner in guard_push.segments(joined):  # and it runs in this shell: a set in it stays set (N17)
                 physical = line_mode(inner, physical, text) if name(inner[0]) in ("set", "shopt") else physical
-        if depth < 3 and any(name(t) in SHELLS for t in seg[:1] + w[:1]):
+        if depth < 3 and any(name(t) in TEXT_RUNNERS for t in seg[:1] + w[:1] + seg[:len(seg) - len(w)]):
             for t in shell_texts(seg):  # `bash -c make`: one word is a command too (D7), after a '--' too (N3)
                 out += acts(t, here, depth + 1, root, deadline, started, makes, line)
         physical = physical or (started and "<<" in text)  # the heredoc it is fed is read below, line by line
@@ -701,7 +707,7 @@ def acts(command, cwd, depth=0, root=None, deadline=None, physical=False, makes=
                 here = None
             continue
         before = seg[:len(seg) - len(w)]
-        blind = SUBSTITUTION.search(text) or any(name(t) == "xargs" or t.split("=")[0] in ("-C", "--chdir") for t in before)
+        blind = SUBSTITUTION.search(text) or any(name(t) in PLACES_NOTHING or t.split("=")[0] in ("-C", "--chdir") for t in before)
         run = words(w[1:]) if w and name(w[0]) in ("sudo", "doas") else w
         if makes and run and name(run[0]) == "find":  # once per file found (D7): consent, whatever its words (N2)
             out += [("consent", f"{' '.join(c)[:60]} under find -exec: it runs once per file found, with what no script "
@@ -1294,6 +1300,11 @@ def line_changes(line, fingerprinted):
         cmd, args, typed = name(w[0]).lower(), [option(a) for a in w[1:]], w[1:]
         before = [name(t) for t in seg[:len(seg) - len(w)]]
         shown = text_of(" ".join(w))[:60]
+        own = next((n for n in before if n in WRITES_ITSELF
+                    or n == "time" and any(option(t).startswith(("-o", "--o")) for t in seg[:len(seg) - len(w)])), None)
+        if own:
+            return f"'{own}' before '{shown}' may write a file of its own, or run it more than once, before make reads the " \
+                   "Makefile: the hook fingerprinted it before the line ran"
         if cmd in MAKES or cmd in CD_COMMANDS or (cmd.isdigit() and not args):  # a lone digit: what is left of 2>&1
             continue
         if cmd in DECLARES and any(re.fullmatch(r"-\w*n\w*", a) for a in args):
@@ -1911,6 +1922,7 @@ def selftest():
         cases.append((verdict(out) == "ask" and "STALE" in reason(out), "a changed table is STALE: it grants nothing and says so"))
         cases += make_cases(tmp, ev, verdict, reason)
         cases += reach_cases(tmp, ev, verdict)
+        cases += runner_cases(tmp, ev, verdict)
         cases += segments_comments_cases(tmp, ev, verdict, reason)
         return wire.check(cases)
 
@@ -2369,6 +2381,44 @@ def qa4_cases(tmp, pre, w, asks, passes):
         got, why = pre(cmd, sid="v6", cwd=o)
         cases.append((got == want, f"V6 a grant covers nothing after a cd that may have failed ({why[:60]}): {cmd} -> {want}"))
     return cases + differential_cases(tmp)
+
+
+def runner_cases(tmp, ev, verdict):
+    """A command behind a program that runs what follows it (timeout, setsid, flock, watch, ...) is read as that command
+    (QA-station-make-04 P1, and every other act: timeout 60 rm -rf x ran with no ask)."""
+    w = wire.build_fixture(Path(tmp) / "runners")
+    (w / "Makefile").write_text("hello: ; @echo hi\n", encoding="utf-8")
+    station.ratify(w, yes=True)
+    judge.record(ev("x", "", sid="ru"), w, "delete build/** -- the build", "Regent: message")
+    cases = []
+
+    def reads(cmds, want, label):
+        for cmd in cmds:
+            got = verdict(respond(ev("PreToolUse", cmd, sid="ru", cwd=w)))
+            cases.append((got == want, f"P1 {label} -> {want}: {cmd}"))
+
+    reads([f"{lead} rm -rf src" for lead in (
+        "timeout 60", "timeout -k 5 -s KILL 60", "timeout --signal KILL --kill-after=5 60", "/usr/bin/timeout 60", "gtimeout 60",
+        "stdbuf -oL", "stdbuf -o L", "setsid -w", "ionice -c 3 -n 7", "chrt -b 0", "taskset -c 0", "taskset 0x1", "unbuffer",
+        "flock /tmp/l", "flock -w 5 /tmp/l", "watch -n 1", "strace -f -o log", "chroot /x", "unshare -r", "numactl -N 0", "busybox",
+        "xvfb-run -a", "systemd-run --user --unit u", "parallel -j 4", "entr", "coproc", "/usr/bin/time -a -o log", "caffeinate -i",
+        "nice --adjustment 5", "env --unset A", "xargs --max-args 1", "timeout 5 nice -n 3 setsid", "sudo timeout 5")],
+          "ask", "a removal behind it asks")
+    reads(("flock /tmp/l -c 'rm -rf src'", "script -qc 'rm -rf src' log", "watch 'rm -rf src'", "su bob -c 'rm -rf src'",
+           "parallel 'rm -rf {}' ::: src", "timeout -k 5 60 bash -c 'rm -rf src'", "echo 'rm -rf src' | timeout 5 bash",
+           "timeout 60 git reset --hard", "timeout 60 apt-get install x", "watch rm -rf build/x"),
+          "ask", "a command given as a text, any other act, or one whose folder or words are not the line's, asks")
+    reads(("timeout 60 kubectl delete ns web", "setsid aws s3 rm s3://b --recursive"), "deny", "a cloud write behind it is denied")
+    reads(("timeout 60 rm -rf build/x", "timeout 60 npm test", "timeout 5 grep -rn rm src", "strace -f -o log ls", "flock 9",
+           "timeout 60 make hello", "nice timeout 60 make hello", "timeout 5 cat Makefile; make hello", "timeout --help"),
+          "allow", "a granted act, a reader, or a make on a ratified Makefile passes behind it")
+    reads(("strace -o Makefile ls; make hello", "script Makefile; make hello", "/usr/bin/time -o Makefile ls; make hello",
+           "strace -o Makefile make hello", "watch make hello"),
+          "ask", "one that may write a file of its own, or run the make again, asks beside a make")
+    (w / "Makefile").write_text("hello: ; @echo changed\n", encoding="utf-8")
+    reads(("timeout 60 make hello", "stdbuf -oL make hello", "setsid make hello", "watch -n1 make hello",
+           "find . -exec timeout 5 make hello \\;"), "ask", "a make on a STALE Makefile behind it asks")
+    return cases
 
 
 def reach_cases(tmp, ev, verdict):
