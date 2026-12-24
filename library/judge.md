@@ -7,7 +7,8 @@ Playbook: `/regency:judge`.
 ## 1. The idea
 
 A **grant** is a standing answer the Regent gives ahead of time to `hook-hazard.py`'s ask or the push guards' denial
-of `main`, for named places and kinds of act. Each act is judged when it happens, against the grants in force then; nothing locks the session after
+of `main`, for named places and kinds of act. Each act is judged when it happens, against the grants in force then;
+nothing locks the session after
 a destructive step, and a path outside the project (a scratch clone in a temp folder) is judged where it really is.
 
 Rule zero holds: *the check is a lookup, not an inference*. The AA side of the Judge only interviews and proposes;
@@ -31,22 +32,21 @@ is recorded, the next ask proposes the paths no grant holds yet. An act that nam
 (`git reset --hard`, `git rebase`, `git branch -D`) needs `**`. A path inside the repository is matched by its relative
 form with its leading and trailing dots dropped, so `env/**` covers `.env` and a relative glob that opens with a dot
 covers nothing. A glob in a path reads as the folder its literal part leads to, unless it climbs out after the
-glob; a symbolic link its wildcard part matches is not followed, so `rm -rf lin*/x` reads as the root wherever `link`
-leads.
+glob; a symbolic link a wildcard picks before
+the last part is followed, so `rm -rf lin*/x` reads as `x` where `link` leads, and asks when that is outside or in a nested
+repository (N24); `**` is read as under `globstar`. The last part's own links are not followed: `rm` takes the link. A
+`find` that follows links (`-L`, `-follow`) and removes is covered by no grant.
 
 **Where a `cd` leaves the shell.** A `cd` (`pushd`, `Push-Location`) earlier in the chain moves the shell as bash moves
 it: logically, each `..` taking off the folder written before it, so `cd current && cd ..` is back where it started
 whatever `current` links to; where bash's own reading finds no folder, under `cd -P` and in physical mode, it lands where
 the file system does. The agent's shell starts logical (the Regent, 2026-11-25). The reader turns physical mode on at a
 `set -P` or `set -o physical` in the line, and for a shell the line starts as `bash -P -c …` or `bash -o physical -c …`;
-it turns it off at a `set +P` or `set +o physical`; `cd -L` still moves logically. Every `set` in the line is applied in
-the order written, whether bash runs it or not: one after `||`, in a branch not taken, in a pipe or in the background
-counts. A `set` holding a letter bash does not know changes nothing, and an `-o` name bash does not know stops it there;
-`-o` always takes the next word as its name, so `set -o -P` changes nothing here, where bash turns physical mode on. Not
-read, though each turns physical mode on in bash: `shopt -s -o physical`, a `set -P` inside a quoted `eval`, a heredoc fed
-to `bash -P`, and `SHELLOPTS` naming `physical` for a shell the line starts; the quoted words of an `eval` are read as a
-shell of their own, which starts logical. Wherever bash moves physically and the reader logically, a removal through a
-link out of the repository and back lands outside it, and `**` still covers it (N17). The later paths and git acts
+so do `shopt -s -o physical`, a `set` inside an `eval`, a heredoc or a printed line fed to `bash -P`, and `SHELLOPTS`
+naming `physical` for a shell the line starts (N17). It turns it off at a `set +P` or `set +o physical` only when bash
+surely runs that `set` in the same shell: alone between `;`, in no branch, loop, group or pipe; else the line stays
+physical, which asks where the two modes land apart. `cd -L` still moves logically. A `set` holding a letter bash does
+not know changes nothing, and an `-o` name bash does not know stops it there. The later paths and git acts
 resolve from where the reader leaves the shell, against the file system as it stands before the line runs: a link or a
 repository the line makes is not seen (R6).
 
@@ -76,18 +76,19 @@ repository git finds from there, so `**` and every relative glob stop at this re
 **A recursive removal** (`rm -r`, `find`, `Remove-Item -Recurse`, `rd /s`, `del /s`, `git clean -ff`) that names a folder
 of this repository also acts on every repository nested below it (the Regent, 2026-11-23), found by the names above, so
 a plain folder shaped like a bare repository makes it ask too (N14). `git clean` with one `-f` acts on every bare
-repository below it, read as git reads one (a `HEAD` naming a ref or a commit, beside `objects/` and `refs/`). Its search passes whole a folder whose `.git` is a folder git reads as a
-repository, and a folder whose `.git` is a file, whatever the file holds; git passes the second whole only when the file
-points at a repository, so a bare repository below a `.git` file git does not read is removed and not seen (N20). The
+repository below it, read as git reads one (a `HEAD` naming a ref or a commit, beside `objects/` and `refs/`). Its
+search passes whole a folder whose `.git` is a folder git reads as a
+repository, or a file that points at one (a linked worktree, a submodule); below a stale pointer it goes on (N20). The
 search runs whatever `-d`, `-x`, `-X` or `-n` say, so a single `-f` with no `-d`, with `-X` or with `-n` asks over a
 bare repository git leaves in place (N18: prompts only). Each repository found is a place of its own, which `**` and
 every relative glob stop short of, so the act asks unless an absolute glob names it, the Judge proposes each beside the
 act's own place, and an act that names no path still needs `**` too. A `git clean` is searched from the paths it names,
 each read as a folder: the pattern of `-e` or `--exclude`, glued on or in the next word, is none, so the search starts
-where git runs, and neither that pattern nor `-d` narrows it. git's pathspec magic (`:!…`, `:^…`, `:(exclude)…`, `:/`)
-is read as a folder that does not exist, and git's own wildcards, which match across `/`, as a shell glob on one level,
-so the search finds less than git removes, and such a git clean can remove a nested clone or a bare repository under
-`**` (N19). A glob reaches the entries its first wildcard part picks, a dot name only when that part opens with a dot,
+where git runs, and neither that pattern nor `-d` narrows it. A git pathspec with magic (`:!…`, `:^…`, `:(exclude)…`,
+`:/`) is
+read as the whole repository, for `git checkout --` and `git restore` too, and one with a wildcard, which git matches
+across `/`, as everything below the folder before it (N19). A glob reaches the entries its first wildcard part picks, a
+dot name only when that part opens with a dot,
 as bash expands it with no glob option set. The part is read both as bash reads it and as Python's `fnmatch` does, and an
 entry either reading picks is picked: bash's reading negates `[!…]` and `[^…]`, runs a range by code point, and reads a
 bracket holding a class (`[[:alpha:]]`), `[=…=]`, `[.….]` or a reversed range as any one character, wider than bash and
@@ -149,7 +150,8 @@ Only the Regent (conventions §1). Two ways in, both read by hooks from sources 
    in any message length; a quoted, listed or fenced line does not. Only the Regent's own words count, so nothing a tag
    encloses does: a reminder, a subagent's report, a command's output, from a block's first opening to its last closing,
    and a harness tag left open takes the rest of the message, as does a line that opens as the harness's own notice does
-   (`[SYSTEM NOTIFICATION`, `[Subagent hand-back]`, `Another Claude session sent a message:`). It fails closed: a message holding a `<paste…` tag records
+   (`[SYSTEM NOTIFICATION`, `[Subagent hand-back]`, `Another Claude session sent a message:`). It fails closed: a
+message holding a `<paste…` tag records
    none. The hook says how many lines it did not read. This way works on every surface.
 2. **The Judge's pop-up** (`hook-judge.py`): one `AskUserQuestion` question per grant, header `JD grant`, the grant
    in one backtick span, options `Session` · `Repo` · `This machine` · `No` (a typed `.md` path picks a file). The
