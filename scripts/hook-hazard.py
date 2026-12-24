@@ -299,16 +299,35 @@ def shell_mode(args, physical, started=False):
         word, index = args[index], index + 1
         index += word in ("--rcfile", "--init-file")  # a shell's long options say nothing of the mode; these two take a file
         for letter in "" if word.startswith("--") else word[1:]:
-            options.append((word[0] == "-", letter, args[index] if letter in "oO" and index < len(args) else None))
-            index += letter in "oO"
+            named = letter in "oO" and index < len(args) and args[index][:1] not in ("-", "+")  # set -o -P: the -P is an option
+            options.append((word[0] == "-", letter, args[index] if named else None))
+            index += named
     if not started and any(letter not in SET_LETTERS for _, letter, _ in options):
         return physical
     for on, letter, value in options:
-        if letter == "o" and not started and value not in SET_NAMES:
+        if letter == "o" and not started and value is not None and value not in SET_NAMES:
             return physical
         if letter == "P" or (letter == "o" and value == "physical"):
             physical = on
     return physical
+
+
+SHOPT_PHYSICAL = re.compile(r"-\w*o\w*")  # shopt -o: its names are set -o's
+SET_ALONE = re.compile(r"(?:^|[;\n])\s*set\s[^;\n|&]*\+[^;\n|&]*(?:[;\n]|&&|$)")  # a set +P bash runs whatever came before it
+BRANCH = re.compile(r"(?:^|[;\n&|(\s])(?:if|while|until|for|case|function)\s|[({]")
+
+
+def line_mode(w, physical, text):
+    """The shell's mode after one command of the line: a set (shell_mode) or a shopt -o naming physical. One that turns it
+    off counts only when bash surely runs it in this shell: alone between ';', in no branch, pipe or group; else the line
+    stays physical, which asks where the two modes land apart (QA-grant-latest-06 N17)."""
+    if name(w[0]) == "shopt":
+        flags = "".join(a[1:] for a in w[1:] if a.startswith("-"))
+        after = "s" in flags if any(SHOPT_PHYSICAL.fullmatch(a) for a in w[1:]) and "physical" in w and set("su") & set(flags) \
+            else physical
+    else:
+        after = shell_mode(w[1:], physical)
+    return after or (physical and (BRANCH.search(text) is not None or name(w[0]) != "set" or not SET_ALONE.search(text)))
 
 
 RECURSE_SHORT = re.compile(r"^-[fiIdv]*[rR][fiIrRdv]*$")  # rm's own short flags, one of them -r or -R
@@ -379,6 +398,73 @@ def reached(written, here, root, deadline=None, bare=False):
             found = None
         out += [None] if found is None else found
     return out
+
+
+def linked(written, here, root, deadline=None):
+    """What a removal's globs land on past a symbolic link, or a nested repository, that a wildcard picked: rm -rf */x takes
+    link/x where link leads (QA-grant-latest-07 N24). Each place a glob comes to before its last part that is not in this
+    repository, with the literal rest of the path. The last part's own entries are not here: rm takes a link, not what it
+    leads to. A '**' is read as under globstar: every folder below, no link followed on the way. A None is a reading that
+    ran out of time."""
+    out = []
+    for a in written:
+        place = resolve(a, here) if GLOB.search(a) and root is not None else None
+        if place is None:
+            continue
+        parts, todo = re.split(r"[\\/]+", a[len(glob_parts(a)[0]):]), [place]
+        try:
+            for i, part in enumerate(parts[:-1]):
+                rest = parts[i + 1:]
+                literal = rest[:next((j for j, r in enumerate(rest) if GLOB.search(r)), len(rest))]
+                came, todo = [], [p for t in todo for p in entries_picked(t, part, deadline)]
+                for p in todo:
+                    in_time(deadline)
+                    if p.is_symlink() and not judge.lands_in(p, root):
+                        out.append(p.joinpath(*literal))
+                    elif p.is_dir():
+                        came.append(p)
+                todo = came
+        except OutOfTime:
+            out.append(None)
+    return out
+
+
+def entries_picked(folder, part, deadline=None):
+    """The paths one part of a glob names in a folder: itself when it holds no wildcard; for '**' the folder and every one
+    below it, links among them named and not entered; else the entries its picker picks."""
+    if not GLOB.search(part):
+        return [folder / part]
+    pick, out, todo = picker(part, deadline=deadline), [folder] if part == "**" else [], [folder]
+    while todo:
+        at = todo.pop()
+        try:
+            with os.scandir(at) as listing:
+                found = [Path(e.path) for e in listing if e.name != judge.GIT and pick(e.name)]
+        except OSError:
+            continue  # what this user cannot read, a shell it runs cannot expand either
+        out += found
+        todo += [p for p in found if part == "**" and p.is_dir() and not p.is_symlink()]
+    return out
+
+
+def pathspec(written, root):
+    """A git pathspec as the folder a search must start from: the whole repository for one with magic (':!keep' leaves out,
+    ':/' starts at the root), the folder before its first wildcard for a pattern, whose '*' matches across '/'; any other
+    as written (QA-grant-latest-06 N19)."""
+    if written.startswith(":"):
+        return str(root) if root is not None else "."
+    return (glob_parts(written)[0] or ".") if GLOB.search(written) else written
+
+
+FIND_LEADS = {"-H", "-L", "-P"}  # find's options before its paths; -D takes a word, -O a number glued
+
+
+def find_paths(args):
+    """The paths a find starts from: the words after its leading options, up to the first test, '(' or '!'."""
+    i = 0
+    while i < len(args) and (args[i] in FIND_LEADS or args[i] == "-D" or re.fullmatch(r"-O\d*", args[i])):
+        i += 2 if args[i] == "-D" else 1
+    return args[i:next((j for j in range(i, len(args)) if args[j].startswith(("-", "!", "(", "\\!", "\\("))), len(args))]
 
 
 def picker(written, dot=False, deadline=None):
@@ -534,11 +620,12 @@ def act_paths(kind, label, w, here, root=None, deadline=None):
     if cmd in RM_COMMANDS:
         written, deep = operands(args), recursive(cmd, args)
         return ([resolve(a, here) for a in written] + reached(written if deep else [], here, root, deadline)
-                + own_git(written, here, root, deep, deadline) or [None])
+                + own_git(written, here, root, deep, deadline) + linked(written, here, root, deadline) or [None])
     if cmd == "find":
-        stop = next((i for i, a in enumerate(args) if a.startswith(("-", "!"))), len(args))
-        return (([resolve(a, here) for a in args[:stop]] or [here]) + reached(args[:stop] or ["."], here, root, deadline)
-                + own_git(args[:stop] or ["."], here, root, True, deadline))
+        written = find_paths(args) or ["."]
+        follows = [None] if "-L" in args or "-follow" in args else []  # out through any link below: no script here follows them
+        return ([resolve(a, here) for a in written] + reached(written, here, root, deadline)
+                + own_git(written, here, root, True, deadline) + linked(written, here, root, deadline) + follows)
     if cmd != "git":
         return []
     where = git_folder(args, here)
@@ -551,6 +638,8 @@ def act_paths(kind, label, w, here, root=None, deadline=None):
         paths = rest[rest.index("--") + 1:] if "--" in rest else [a for a in rest if not a.startswith("-")]
         if label == "git clean -f":  # a second -f reaches every repository below, one -f the bare ones (QA-grant-latest-05 N13)
             forced, paths = clean_args(rest)
+        paths = [pathspec(a, root) for a in paths]
+        if label == "git clean -f":
             below = reached(paths or ["."], where, root, deadline, bare=forced < 2)
         if paths:
             return [resolve(a, where) for a in paths] + below
@@ -581,21 +670,26 @@ def acts(command, cwd, depth=0, root=None, deadline=None, physical=False, makes=
     text = re.sub(r"\\\r?\n", " ", guard_push.data_only(command))
     line = text if line is None else line
     segs = guard_push.segments(text)
+    inherits = "SHELLOPTS" in line and "physical" in line  # a shell the line starts takes the mode from it (N17)
     for at, seg in enumerate(segs):
         w = words(seg)
+        shell = bool(w) and name(w[0]) in ("bash", "sh")
+        started = shell and (inherits or shell_mode(w[1:], False, started=True))
         for t in guard_push.fed_texts(segs, at) if depth < 3 else []:  # echo 'rm -rf x' | bash (N21)
-            out += acts(t, here, depth + 1, root, deadline, False, makes, line)
+            out += acts(t, here, depth + 1, root, deadline, started, makes, line)
         if depth < 3 and w and any(name(t) == "eval" for t in seg[:len(seg) - len(w)]):
             joined = " ".join(w)  # eval joins its words and runs them as a line: an operator it quoted separates (N23)
             for t in dict.fromkeys((joined, guard_push.unescaped(joined))):
                 if len(guard_push.segments(t)) > 1:  # with no operator in it, the words below are that line
                     out += acts(t, here, depth + 1, root, deadline, physical, makes, line)
+            for inner in guard_push.segments(joined):  # and it runs in this shell: a set in it stays set (N17)
+                physical = line_mode(inner, physical, text) if name(inner[0]) in ("set", "shopt") else physical
         if depth < 3 and any(name(t) in SHELLS for t in seg[:1] + w[:1]):
-            started = bool(w) and name(w[0]) in ("bash", "sh") and shell_mode(w[1:], False, started=True)
             for t in shell_texts(seg):  # `bash -c make`: one word is a command too (D7), after a '--' too (N3)
                 out += acts(t, here, depth + 1, root, deadline, started, makes, line)
-        if w and name(w[0]) == "set":
-            physical = shell_mode(w[1:], physical)
+        physical = physical or (started and "<<" in text)  # the heredoc it is fed is read below, line by line
+        if w and name(w[0]) in ("set", "shopt"):
+            physical = line_mode(w, physical, text)
             continue
         if w and name(w[0]) in CD_COMMANDS:
             target = [t for t in operands(w[1:]) if t.lower() != "/d"]  # cmd's cd /d <folder>
@@ -1816,6 +1910,7 @@ def selftest():
         out = respond(ev("PreToolUse", "git reset --hard", sid="s6"))
         cases.append((verdict(out) == "ask" and "STALE" in reason(out), "a changed table is STALE: it grants nothing and says so"))
         cases += make_cases(tmp, ev, verdict, reason)
+        cases += reach_cases(tmp, ev, verdict)
         cases += segments_comments_cases(tmp, ev, verdict, reason)
         return wire.check(cases)
 
@@ -2274,6 +2369,65 @@ def qa4_cases(tmp, pre, w, asks, passes):
         got, why = pre(cmd, sid="v6", cwd=o)
         cases.append((got == want, f"V6 a grant covers nothing after a cd that may have failed ({why[:60]}): {cmd} -> {want}"))
     return cases + differential_cases(tmp)
+
+
+def reach_cases(tmp, ev, verdict):
+    """What a grant given for a repository must not reach (QA-grant-latest-06 N17, N19, N20; QA-grant-latest-07 N24): a
+    folder outside it past a link, in physical mode or through a glob or a find, and the repositories git clean takes."""
+    top = Path(tmp) / "reach"
+    out, w, c = top / "a" / "b" / "outside", wire.build_fixture(top / "work"), wire.build_fixture(top / "clean")
+    for folder in (out / "x", top / "a" / "b" / "x", w / "sub" / "y", w / "sub" / "x", w / "sub" / "z" / "d", c / "keep", c / "build", c / "sub"):
+        folder.mkdir(parents=True)
+
+    def repository(place):
+        for part in ("objects", "refs"):
+            (place / part).mkdir(parents=True)
+        (place / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+
+    for place in ("tmp/clone/.git", "nest/clone2/.git", "junk/inner.git"):
+        repository(c / place)
+    try:
+        for link, to in ((w / "link", out), (w / "sub" / "olink", out), (w / "sub" / "z" / "d" / "deep", out), (w / "sub" / "ylink", w / "sub" / "y")):
+            link.symlink_to(to, target_is_directory=True)
+    except OSError:
+        return []  # no link can be made here
+    judge.record(ev("x", "", sid="re"), w, "delete ** -- all of it", "Regent: message")
+    judge.record(ev("x", "", sid="re"), c, "delete ** -- all of it", "Regent: message")
+    judge.record(ev("x", "", sid="rd"), c, "discard sub/** -- one folder", "Regent: message")
+    cases = []
+
+    def reads(cmds, want, cwd, label, sid="re"):
+        for cmd in cmds:
+            got = verdict(respond(ev("PreToolUse", cmd, sid=sid, cwd=cwd)))
+            cases.append((got == want, f"{label} -> {want}: {cmd!r}"))
+
+    act = "cd link && cd .. && rm -rf x"
+    reads((f"shopt -so physical; {act}", f"shopt -s -o physical; {act}", f"eval 'set -P'; {act}", f"set -P; true || set +P; {act}",
+           f"set -P; if false; then set +P; fi; {act}", f"set -P; if false; then true; set +P; fi; {act}", f"set -P; set +P | cat; {act}", f"set -P; set +P & wait; {act}",
+           f"set -o -P; {act}", f"bash -P <<'EOF'\n{act}\nEOF", f"echo '{act}' | bash -P",
+           f"set -o physical; export SHELLOPTS; bash -c '{act}'", f"env SHELLOPTS=physical bash -c '{act}'"),
+          "ask", w, "N17 physical mode turned on in any way, or perhaps not off, moves a cd as bash moves it")
+    reads((f"set -P; set +P; {act}", f"set -P\nset +P\n{act}", f"shopt -s nullglob; {act}", f"shopt -uo physical; {act}",
+           "set -P; cd sub && rm -rf y", f"eval 'set -e'; {act}"),
+          "allow", w, "N17 a line surely logical, or physical where both modes land alike, stays covered")
+    sub = w / "sub"
+    reads(("rm -rf */x", "rm -f */x", "rm -rf o*/x", "rm -rf **/x", "rm -rf z/**/x", "rm -rf ../l*/x", "rm -rf ../s*/o*/x", "rm -rf ../*/olink/x",
+           "find */x -delete", "rm -rf */"), "ask", sub, "N24 a glob past a link that leads out lands outside")
+    reads(("rm -rf y*/z", "rm -rf o*", "rm -rf ../s*/y", "rm -rf y/*/x"), "allow", sub,
+          "N24 a link that stays inside, or one the last part picks (rm takes the link), is covered")
+    reads(("find -P ../../a -delete", "find -H ../../a -delete", "find -O3 ../../a -delete", "find -D tree ../../a -delete",
+           "find -L . -delete", "find . -follow -delete"), "ask", sub,
+          "find's paths are read past its leading options, and a find that follows links is covered by no grant")
+    reads(("find -P y -delete", "find y \\( -name a -o -name b \\) -delete"), "allow", sub, "find inside the repository is covered")
+    reads(("git clean -ffdx ':!keep'", "git clean -fdx ':^keep'", "git clean -fdx ':(exclude)keep'", "git clean -ffdx ':/'",
+           "cd sub; git clean -ffdx ':/'", "git clean -ffdx '*clone*'", "git clean -fdx '*inner*'", "git clean -ffdx 'n*/clone2'"),
+          "ask", c, "N19 a git pathspec with magic or a wildcard reaches every repository it can match")
+    reads(("git clean -fdx keep build", "git clean -ffdx 'build/*.o'", "git clean -fdx -- build"), "allow", c,
+          "N19 a git clean below folders that hold no repository is covered")
+    reads(("git restore :/", "git checkout -- ':(top)'", "git restore ':!x'"), "ask", c / "sub",
+          "N19 magic is not a file of the folder git runs in", sid="rd")
+    reads(("git restore x", "git restore '*.py'"), "allow", c / "sub", "N19 a plain path or pattern there is", sid="rd")
+    return cases
 
 
 def differential_cases(tmp):
