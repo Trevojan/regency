@@ -20,7 +20,8 @@ Two kinds:
 **Adoption gate.** Recorders write only in a project that already has `<guidelines>/.shortcuts/.virtual/`.
 They never create guideline folders (`library/layouts.md` §1). Outside the Regent's projects the plugin
 is silent. The one write that is not a recorder's: `hook-refs.py` writes `<git folder>/regency-hooks/` and its
-`GIT_CONFIG_*` keys in `.claude/settings.local.json`, never in the guidelines, in the repository a session opens in.
+`GIT_CONFIG_*` keys in `.claude/settings.local.json`, never in the guidelines, in the repository a session opens in, or
+for a session opened above several clones, the setting in that folder and the check in the first of them.
 
 **No Stop hook (R4.5).** The next-step line lives in each playbook. `SubagentStop` is wired only to the
 journal, which records and never blocks. Doctor fails if a `Stop` hook appears.
@@ -76,6 +77,10 @@ resolved. It lives in the repository, nothing machine-wide (the Regent, 2026-11-
   already carries one, as a cloud session's git proxy does, the check goes in `GIT_CONFIG_PARAMETERS`, the variable
   `git -c` hands its children, which git reads beside the count. Nothing of the other tool's is copied into the file, and
   `hook-refs.py` first asks this git whether it reads both.
+- **A session opened in the folder above its clones is covered too** (the Regent, 2026-12-24, N33), as a cloud thread
+  with several repositories is. The setting goes in that folder's `.claude/settings.local.json`, the one file written
+  outside a repository, and the check in the git folder of the first clone directly below it, by name; every clone that
+  session's shells push from meets it.
 - **The repository's own hooks run as they always did.** git runs a hook in its configuration beside `.git/hooks` and a
   repository's `core.hooksPath`, each with git's lines on stdin; if any fails, the push stops. `git lfs install` works in an
   agent's shell, and a commit costs what it cost.
@@ -100,8 +105,9 @@ What stays out, named so nobody reads more into this:
 - What skips any hook: `--no-verify` (the text guard asks on the forms it can read), `git send-pack`,
   `env -u` on the variable that names it, `env -i`. What overrides this one by name: `-c hook.regency.enabled=false` and the other
   `-c hook.regency.*`; on the `core.hooksPath` way, `-c core.hooksPath=`. What is no `git push`: `gh pr merge`, the API.
-- Where the setting is not: a session opened outside a repository, one opened in the folder above several clones
-  included, where nothing is written and nothing is said (N33); and, with one context line at the session's start, a
+- Where the setting is not: a session opened outside a repository with no clone directly in its folder, or in the home
+  folder, whose `.claude` is the machine's, where nothing is written and nothing is said; a session opened above clones,
+  once the clone that holds the check is deleted, until the next session writes it again; and, with one context line at the session's start, a
   settings file that is tracked or unreadable, or a session or file where another tool holds both `GIT_CONFIG_COUNT` and
   `GIT_CONFIG_PARAMETERS`.
 - A terminal started from an agent's shell inherits the setting and the session variables, so it reads as an agent's.
