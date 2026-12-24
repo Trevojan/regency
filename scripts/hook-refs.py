@@ -5,7 +5,8 @@ guard-push.py reads a command's text before it runs, so a chain that changes bra
 or a revision such as HEAD^{}:main goes past it. git hands its pre-push hook the refs themselves, after all of that has
 been resolved, so nothing here reads a command (library/hooks.md §2).
 
-Where it lives, the Regent's call (2026-11-06): in the repository, nothing machine-wide.
+Where it lives, the Regent's call (2026-11-06): in the repository, nothing machine-wide. A session opened in the folder above
+its clones (2026-12-24, N33) keeps the setting in that folder and the check in the first clone's git folder.
 
   <git folder>/regency-hooks/pre-push   the check
   .claude/settings.local.json           env: GIT_CONFIG_*, which only what Claude Code starts inherits
@@ -161,6 +162,24 @@ def where(cwd):
     return (Path(cwd).resolve() / rows[1]).resolve(), rows[2]
 
 
+def place(cwd):
+    """(the git folder that holds the check, this folder's path from its repository's top, a work tree to ask git in), or None.
+    Above a repository the path is None and the check lives in the first clone directly below, by name (N33); never for
+    the folder whose .claude is the machine's own."""
+    here = where(cwd)
+    if here is not None:
+        return *here, Path(cwd)
+    folder = Path(cwd).resolve()
+    machine = {Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude").resolve(), (Path.home() / ".claude").resolve()}
+    if (folder / ".claude").resolve() in machine or git(folder, "rev-parse", "--git-dir") is not None or not folder.is_dir():
+        return None
+    for clone in sorted(p for p in folder.iterdir() if (p / ".git").exists()):
+        found = where(clone)
+        if found is not None:
+            return found[0], None, clone
+    return None
+
+
 def read_settings(path):
     """The settings as a dict; {} when the file is absent; ValueError when it holds something else."""
     if not path.is_file():
@@ -201,10 +220,10 @@ def both_read(cwd, want):
 def survey(cwd, configured=None):
     """(state, detail, owed files, owed settings): 'written' or 'rewritten' when something is owed, else 'current',
     'occupied', 'unreadable' or 'absent'. Changes nothing. An owed file with no text is one to remove."""
-    place = where(cwd)
-    if place is None:
-        return "absent", f"{cwd} is not a working repository", {}, None
-    hooks, settings = place[0] / FOLDER, Path(cwd) / SETTINGS  # Claude Code reads the settings of the folder it opened in
+    site = place(cwd)
+    if site is None:
+        return "absent", f"{cwd} is not a working repository, and none is directly in it", {}, None
+    hooks, settings = site[0] / FOLDER, Path(cwd) / SETTINGS  # Claude Code reads the settings of the folder it opened in
     try:
         data = read_settings(settings)
     except ValueError as e:
@@ -215,7 +234,7 @@ def survey(cwd, configured=None):
         return "occupied", f"{ENV_COUNT} and {ENV_BESIDE} are already set for something else", {}, None
     if git(cwd, "ls-files", "--error-unmatch", SETTINGS) is not None:
         return "occupied", f"{settings} is tracked, and it would hold a machine's path", {}, None
-    configured = configured_hooks(cwd) if configured is None else configured
+    configured = configured_hooks(site[2]) if configured is None else configured
     detail, files = f"{hooks} ({'a hook in git config' if configured else 'core.hooksPath, with forwarders'})", hook_files(configured)
     owed = {n: t for n, t in files.items() if not (hooks / n).is_file() or (hooks / n).read_bytes() != t.encode("utf-8")}
     if hooks.is_dir():
@@ -240,7 +259,7 @@ def install(cwd, configured=None):
     state, detail, owed, new = survey(cwd, configured)
     if state not in ("written", "rewritten"):
         return state, detail
-    common, prefix = where(cwd)
+    common, prefix, _ = place(cwd)
     hooks = common / FOLDER
     hooks.mkdir(parents=True, exist_ok=True)
     for name, text in owed.items():
@@ -250,7 +269,7 @@ def install(cwd, configured=None):
             executable(hooks / name, text)
     if new is not None:
         write_settings(Path(cwd) / SETTINGS, new)
-    if git(cwd, "check-ignore", "-q", SETTINGS) is None:  # the file holds a machine's path: it never shows in a commit
+    if prefix is not None and git(cwd, "check-ignore", "-q", SETTINGS) is None:  # the file holds a machine's path: it never shows in a commit
         exclude = common / "info" / "exclude"
         exclude.parent.mkdir(parents=True, exist_ok=True)
         with exclude.open("a", encoding="utf-8") as f:
@@ -267,10 +286,10 @@ def held(hooks):
 def uninstall(cwd):
     """Take out what install wrote and nothing else; returns what left. ValueError when the settings do not read. The hook
     folder stays while this shell holds it."""
-    place = where(cwd)
-    if place is None:
+    site = place(cwd)
+    if site is None:
         return []
-    hooks, settings, gone = place[0] / FOLDER, Path(cwd) / SETTINGS, []
+    hooks, settings, gone = site[0] / FOLDER, Path(cwd) / SETTINGS, []
     data = read_settings(settings)
     env = data.get("env", {})
     ours = (wanted_env(hooks, True)[ENV_VALUE_1], wanted_env(hooks, False)[ENV_VALUE])
@@ -285,9 +304,10 @@ def uninstall(cwd):
             if not any(settings.parent.iterdir()):
                 settings.parent.rmdir()
         gone.append(str(settings))
-        exclude, line = place[0] / "info" / "exclude", f"\n{exclude_line(place[1])}\n"
+        exclude = site[0] / "info" / "exclude"
+        line = None if site[1] is None else f"\n{exclude_line(site[1])}\n"
         text = exclude.read_text(encoding="utf-8") if exclude.is_file() else ""
-        if line in text:
+        if line and line in text:
             wire.atomic_write(exclude, text.replace(line, "", 1))  # install appended exactly this
     if (hooks / "pre-push").is_file() and MARK in (hooks / "pre-push").read_text(encoding="utf-8") and not held(hooks):
         shutil.rmtree(hooks, ignore_errors=True)
@@ -550,6 +570,44 @@ def beside_cases(tmp, configured):
             os.environ.pop(k)
 
 
+def above_cases(tmp):
+    """N33: a session opened in the folder above its clones, on real git."""
+    top, cases = Path(tmp).resolve() / "above", []
+    top.mkdir()
+    (top / "notes").mkdir()
+    run(top, "init", "-q", "--bare", "-b", "main", str(top / "a-remote.git"))
+    cases.append((install(top)[0] == "absent" and not (top / ".claude").exists(), "above a bare repository and a plain folder: nothing written"))
+    for name in ("two", "one"):
+        run(top, "init", "-q", "-b", "main", name)
+        run(top / name, "remote", "add", "origin", str(top / "a-remote.git"))
+        commit(top / name, name)
+    settings, hooks = top / SETTINGS, top / "one" / ".git" / FOLDER
+    exclude = top / "one" / ".git" / "info" / "exclude"
+    before = exclude.read_bytes() if exclude.is_file() else None
+    out = respond({"hook_event_name": "SessionStart", "cwd": str(top)})
+    cases.append(("wrote" in str(out) and settings.is_file() and (hooks / "pre-push").is_file()
+                  and not (top / "two" / ".git" / FOLDER).exists() and survey(top)[0] == "current",
+                  "above two clones: the setting there, the check in the first by name"))
+    cases.append((all(run(top / n, "status", "--short").stdout.strip() == "" for n in ("one", "two"))
+                  and (exclude.read_bytes() if exclude.is_file() else None) == before, "and neither clone shows a change"))
+    regent = {k: v for k, v in os.environ.items() if k not in SESSION_VARS and not k.startswith("GIT_CONFIG_")}
+    agent = dict(regent, CLAUDE_CODE_SESSION_ID="s1", **json.loads(settings.read_text(encoding="utf-8"))["env"])
+    refs = lambda: run(top / "a-remote.git", "for-each-ref", "--format=%(refname)").stdout.split()  # noqa: E731
+    for name in ("one", "two"):
+        run(top / name, "push", "origin", "HEAD:main", env=agent)
+        run(top / name, "push", "origin", f"HEAD:{name}", env=agent)
+    cases.append((sorted(refs()) == ["refs/heads/one", "refs/heads/two"], "each clone's push of main is refused, and its other branch lands"))
+    run(top / "two", "push", "origin", "HEAD:main", env=regent)
+    cases.append(("refs/heads/main" in refs(), "outside an agent's shell, main lands"))
+    cases.append((set(uninstall(top)) == {str(settings), str(hooks)} and not (top / ".claude").exists(), "--uninstall there takes out both"))
+    saved = {k: os.environ.get(k) for k in ("CLAUDE_CONFIG_DIR",)}
+    os.environ["CLAUDE_CONFIG_DIR"] = str(top / ".claude")
+    cases.append((install(top)[0] == "absent" and not (top / ".claude").exists(), "a folder whose .claude is the machine's: nothing written"))
+    for k, v in saved.items():
+        os.environ.pop(k, None) if v is None else os.environ.update({k: v})
+    return [(ok, f"[above clones] {label}") for ok, label in cases]
+
+
 def real_git_cases(tmp, configured, beside=False):
     """Real git on a throwaway bare remote: the refs, not the text. Every form is one that got past the text guard."""
     fix, cases = Path(tmp).resolve() / f"fix{int(configured)}{int(beside)}", []
@@ -795,7 +853,7 @@ def selftest():
         os.environ.update(XDG_CONFIG_HOME=str(Path(tmp) / "no-xdg"), GIT_CONFIG_GLOBAL=str(Path(tmp) / "no-gitconfig"))
         cases = pure_cases()
         if shutil.which("git"):
-            cases += install_cases(tmp) + real_git_cases(tmp, False) + beside_cases(tmp, False)
+            cases += install_cases(tmp) + above_cases(tmp) + real_git_cases(tmp, False) + beside_cases(tmp, False)
             run(tmp, "init", "-q", "known")
             if configured_hooks(Path(tmp) / "known"):
                 cases += real_git_cases(tmp, True) + beside_cases(tmp, True)
@@ -823,9 +881,9 @@ def main(argv):
             except ValueError as e:
                 print(f"hook-refs: {SETTINGS} does not read, so nothing was taken out: {e}")
                 return 1
-            place = where(here)
-            if place and held(place[0] / FOLDER) and (place[0] / FOLDER).is_dir():
-                print(f"hook-refs: {place[0] / FOLDER} stays: this shell names it in core.hooksPath, and with it gone this shell's git would "
+            site = place(here)
+            if site and held(site[0] / FOLDER) and (site[0] / FOLDER).is_dir():
+                print(f"hook-refs: {site[0] / FOLDER} stays: this shell names it in core.hooksPath, and with it gone this shell's git would "
                       "run no hook of any repository. Run this again from a new session")
             return 0
         try:
