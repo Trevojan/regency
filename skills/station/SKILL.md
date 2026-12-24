@@ -152,7 +152,7 @@ overwrites. The written file is unratified: the Regent reviews it and ratifies i
 
 **`line`.** Names the runner: `make <version> · ratified|STALE|unratified · gate -> n check(s)`.
 
-**Targets and the Judge.** `hook-hazard.py` reads every agent `make` and `gmake` (after `sudo`, `env`, a `cd`, inside
+**Targets and the Judge.** `hook-hazard.py` reads every agent `make` and `gmake` (after `sudo`, `env`, `timeout` and the like (`library/hooks.md` §2), a `cd`, inside
 `sh -c` or `bash -c` however short its text and after a `--`, with `-C`, `-f`, `--directory`, `--file` and targets;
 under `find -exec`, directly or after `env`, `sudo` or a shell's `-c`, or under `xargs`, it asks as `consent`, `--version`
 included, since what it runs with is no script's to know, and the find's own `-delete` or other `-exec` is still read as
@@ -195,6 +195,8 @@ it would be without the make):
     text, not a variable: `sed -n '$p'` and `awk '{print $1}'` read, `sed "$S"` and `awk $P` ask. In a word past an
     expansion that holds a quote of its own (`"$(echo "a")"`, `${x:-"a"}`) every `$` is read as a variable. A `find`,
     `git`, `rg`, `sed` or `awk` that `xargs` hands its words to asks: one of them may be any of these options.
+    So does any command behind a program that may write a file of its own or run it again (`strace`, `script`, `flock`,
+    `watch`, `time -o`, ...); `timeout`, `nice`, `setsid` and `stdbuf` leave it the command it is.
   - A writer of only the files it names (`mkdir`, `touch`, `tee`, `cp` without `-r`, `mv`, `ln`, `install`, `rm`,
     `rmdir`), when no word names a protected file or a folder on a fingerprinted file's path, no glob matches one, no
     word holds `$`, no `xargs` hands it words, and no backup option (`-b`, `--backup`, `-S`, `--suffix`) on `cp`, `mv`,
