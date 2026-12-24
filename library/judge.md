@@ -101,7 +101,9 @@ as does a glob whose part is not read by then or is longer than 4,096 characters
 them the same way, the root's `.git` included, and a glob as the guard reads it.
 
 A path no script can place is covered by no grant, `**` included: `"$d"`, `$( )`, backticks, `xargs`, `env -C`, `GIT_DIR`,
-`GIT_WORK_TREE`, `core.worktree`, bash's `~-`, a `cd` to an unknown place or after `( )`, a git act in a folder no script can know
+`GIT_WORK_TREE`, `core.worktree`, bash's `~-`, a `cd` to an unknown place or after `( )`, one into a folder
+that does not exist on a line that goes on when a command fails (`cd nope; rm -rf ../x`: bash is still where it was), one
+by a relative name while `CDPATH` is set, a git act in a folder no script can know
 (`cd "$X"`, `--git-dir`), and a backslash read off Windows, where it may be a separator or an escape. What the guard does
 not read at all is in `library/hooks.md` §2.
 

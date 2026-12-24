@@ -172,7 +172,8 @@ in the printed text; and what a `$( )` prints into a `-c` or an `eval`.
 **Where an act lands.** Each `cd`, `pushd` and `Push-Location` moves the shell as bash moves it, logically unless the
 line turns physical mode on, and git's global `-C` moves as git does, where the file system lands it. From there every
 path is placed where the file system lands it (bash's `~+` is the folder the shell is in; `~-`, `~+1` and `~-1` are
-folders no script knows: N28), and a git act runs in the repository git finds. `**` and every relative
+folders no script knows: N28; so is where a `cd` leaves the shell when its folder does not exist and the line goes on, or
+when `CDPATH` may send it elsewhere), and a git act runs in the repository git finds. `**` and every relative
 glob stop short of a place a link leads out to, of a repository nested in the work tree (a folder holding its own
 `.git`, or `HEAD`, `objects` and `refs`) and of the repository's own `.git`. A recursive removal (`rm -r`, `find`,
 `Remove-Item -Recurse`, `rd /s`, `del /s`, `git clean -ff`) also reaches every repository nested below a folder it names

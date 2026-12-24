@@ -165,13 +165,17 @@ it would be without the make):
   anywhere but the repository's root (`-C`, a `cd`, `-f ../Makefile` from a subfolder): a relative include resolves
   where make runs, and the fingerprint read every include from the root. So does a make that would read past what was
   ratified: `-e`, `--eval`, `-I`, a variable set on its command line or before it (`V=1`, `FOO=1 make`),
-  `MAKEFLAGS`, `MFLAGS`, `GNUMAKEFLAGS` or `MAKEFILES` in the hook's environment, a folder or word no script can know,
+  `MAKEFLAGS`, `MFLAGS`, `GNUMAKEFLAGS` or `MAKEFILES` in the hook's environment, a folder or word no script can know
+  (the folder after a `cd` that may have failed, or that `CDPATH` may send elsewhere, included: `cd nope; make`), a
+  target holding a character the shell reads as its own (`;`, `>`, a blank, a quote, a glob: a recipe that hands its
+  target on would run it),
   or a make that is not the GNU make on `PATH`. Under `sudo` it also asks as `install`.
 - The hook fingerprints the Makefile before the line runs, so a make whose line could first change a fingerprinted file
   (the Makefile or an include) asks as `consent` too, and so does one whose line could first write a file named
   `GNUmakefile`, `makefile` or `Makefile`: make looks for them in that order, so a new one is read in place of the one
   ratified. Below, a *protected file* is a fingerprinted file or a file of one of those three names, and a word names
-  one when it does once its backslashes are taken out, as bash takes them (`Make\file`). That is read by rule, not by
+  one when it does once its backslashes are taken out, as bash takes them (`Make\file`); an option is read the same way
+  (`\-i`, `--pr\e`). That is read by rule, not by
   a list of writers: beside the make, every other command on the line, at any depth of `sh -c` or `eval`
   (whose words are read as the line they join into), must be one of these, and anything else asks.
   - A known reader: `cat`, `less`, `head`, `tail`, `grep`, `rg` without `--pre` or `--hostname-bin`, `ls`, `wc`, `diff`,
@@ -182,13 +186,15 @@ it would be without the make):
     run or a file to write: no global `-c`, `--config-env` or `--exec-path`, no `-O` or `--open-files-in-pager`, no
     `--ext-diff`, no `--output`; `sed` with only its reading options (`-n`, `-E`, `-r`, `-s`, `-u`, `-z`, `-e`,
     `--sandbox`; so no `-i` in any cluster and no `--in-place`) and a script that names no protected file and, read
-    command by command as sed reads it, writes or runs nothing: no `w`, `W` or `e` command after any address (a number,
-    `first~step`, `$`, a regex in any delimiter) and no `w` or `e` flag on an `s` in any delimiter, a script sed would
-    not read asking too (under `--sandbox` sed refuses them, so it stays a reader); `awk` with only `-F` and `-v` and a
-    program with no `>`, `|`, `system` or `@load`. A `find`, `git` or `rg` word, or a `sed` or `awk` option, script,
-    program or file, holding a `$` the shell expands asks: it may be any of these. Here and below a `$` inside single
-    quotes or after a backslash is text, not a variable: `sed -n '$p'` and `awk '{print $1}'` read, `sed "$S"` and `awk
-    $P` ask.
+    command by command as sed reads it (a label ends at a blank, and the next command follows), writes or runs
+    nothing: no `w`, `W` or `e` command after any address (a number, `first~step`, `$`, a regex in any delimiter) and
+    no `w` or `e` flag on an `s` in any delimiter, a script sed would not read asking too (under `--sandbox` sed
+    refuses them, so it stays a reader); `awk` with only `-F` and `-v` and a program with no `>`, `|`, `system` or
+    `@load`. A `find`, `git` or `rg` word, or a `sed` or `awk` option, script, program or file, holding a `$` the
+    shell expands asks: it may be any of these. Here and below a `$` inside single quotes or after a backslash is
+    text, not a variable: `sed -n '$p'` and `awk '{print $1}'` read, `sed "$S"` and `awk $P` ask. In a word past an
+    expansion that holds a quote of its own (`"$(echo "a")"`, `${x:-"a"}`) every `$` is read as a variable. A `find`,
+    `git`, `rg`, `sed` or `awk` that `xargs` hands its words to asks: one of them may be any of these options.
   - A writer of only the files it names (`mkdir`, `touch`, `tee`, `cp` without `-r`, `mv`, `ln`, `install`, `rm`,
     `rmdir`), when no word names a protected file or a folder on a fingerprinted file's path, no glob matches one, no
     word holds `$`, no `xargs` hands it words, and no backup option (`-b`, `--backup`, `-S`, `--suffix`) on `cp`, `mv`,
@@ -197,14 +203,16 @@ it would be without the make):
 
   So an interpreter given code (`python -c`, `node -e`, `perl`), a command none of these names (`npm test`,
   `./configure`, `cmake`, `source`, `curl`), a git verb that rewrites the work tree (`checkout`, `pull`, `stash`, ...),
-  an archive (`tar`, `unzip`, `cpio`) or a recursive copy asks; so does a redirect into a protected file, or into a word
+  an archive (`tar`, `unzip`, `cpio`) or a recursive copy asks; so does `env -S`, whose command line is one word; so
+  does a redirect that writes (`<>` too, and each of several in one word) into a protected file, or into a word
   holding `$`; and so does a make on a line that exports a variable (`export`, `declare -x`, `typeset -x`, `set -a`,
   `set -o allexport`, an `eval` whose text does any of these included), as a variable set before it does, or that
   assigns `PATH` or another variable the environment already exports (`PATH=…;`, `declare`, `typeset`, `local` or
-  `readonly` with `PATH=…`, `printf -v PATH`), which reaches make and every command after it as an export would, or that
-  makes a name reference (`declare -n`), which may point at one: each as a variable set before make does. A reader or a
-  writer with a variable set before it (`PATH=… cat`, `GIT_EXTERNAL_DIFF=… git diff`, `LESSOPEN=… less`) asks too: the
-  variable can make it run a program. A reader may name a protected file; a writer may not.
+  `readonly` with `PATH=…`, `printf -v PATH`, `for PATH in …`) or unsets one, which reaches make and every command
+  after it as an export would, or that makes a name reference (`declare -n`), which may point at one: each as a
+  variable set before make does. A reader or a writer with a variable set before it (`PATH=… cat`,
+  `GIT_EXTERNAL_DIFF=… git diff`, `LESSOPEN=… less`) asks too: the variable can make it run a program. A reader may
+  name a protected file; a writer may not.
 - A ratified Makefile: the hook runs `make -n -B -k -f <file> MAKE=<a no-op> <targets>` in the cleaned environment above
   (plus `LC_ALL=C`) inside the line's 3 seconds, and reads every printed line as if typed in the folder make runs in,
   make's own messages too (they name nothing a shell runs, and nothing a recipe prints moves where lines are read).
@@ -217,7 +225,8 @@ it would be without the make):
   the ratified Makefile or an include holds `$(MAKE)` beside a redirect or any command but a make, a `cd` or the shell's
   grammar (`for`, `if`, `[`, `true`), or beside a backtick, a `$$(` or any make reference but `$(MAKE)` and an automatic
   variable (`$@`, `$<`, ...), quoted or not, since make expands it and the shell runs a substitution before the line's
-  make; or when, under `.ONESHELL`, a recipe holds `$(MAKE)` and any other line, since make runs the whole recipe as one
+  make; or when, under `.ONESHELL` (named on any line, in a list of targets or in a variable), a recipe
+  holds `$(MAKE)` and any other line, one across an `ifeq` or `endif` included, since make runs the whole recipe as one
   line: the hook does not call `make -n` there at all. Every make on that Makefile asks as `consent`, naming the line,
   since reading it would run the rest of the line.
 - When the same target asks a second time in a session, the ask carries the Judge's proposal for the grant that would
