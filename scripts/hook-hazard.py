@@ -558,6 +558,18 @@ def act_paths(kind, label, w, here, root=None, deadline=None):
     return (named or ([judge.ALL] if below else [])) + below
 
 
+CD_GOES_ON = re.compile(r";|\|\||\n|(?<!&)&(?!&)")  # what runs the next command though a cd failed: anything but &&
+
+
+def cd_unsure(text, target, there):
+    """Whether a cd may leave the shell in a folder this reader does not know (QA-station-make-04 V6): into a folder that
+    does not exist, on a line that goes on when a command fails; or by a relative name while CDPATH is set, which may
+    send it elsewhere."""
+    if ("CDPATH" in text or os.environ.get("CDPATH")) and not re.match(r"[/~.]|[A-Za-z]:", target[0]):
+        return True
+    return bool(CD_GOES_ON.search(text)) and not os.path.isdir(str(there))
+
+
 def acts(command, cwd, depth=0, root=None, deadline=None, physical=False, makes=True, line=None):
     """Every finding with the paths it names: [(kind, label, paths)], nested shells included. A 'cd' moves where the later
     segments of the chain resolve their paths, as bash moves (moved): logically, until the line turns physical mode on
@@ -591,6 +603,8 @@ def acts(command, cwd, depth=0, root=None, deadline=None, physical=False, makes=
             mode = physical if option is None else option
             # a 'cd' inside ( ) ends with it, and which ones those are is more than this reader follows
             here = None if "(" in text or not target or target[0] == "-" else moved(target[0], here, mode)
+            if here is not None and cd_unsure(text, target, here):
+                here = None
             continue
         before = seg[:len(seg) - len(w)]
         blind = SUBSTITUTION.search(text) or any(name(t) == "xargs" or t.split("=")[0] in ("-C", "--chdir") for t in before)
@@ -632,7 +646,10 @@ MAKE_LONG = {"--directory": "C", "--file": "f", "--makefile": "f", "--include-di
 MAKE_PAST = {"e": "-e lets the environment override what the Regent ratified",
              "E": "--eval adds Makefile text nobody ratified",
              "I": "-I can change which file an include reads"}
-ONESHELL = re.compile(r"(?m)^\s*\.ONESHELL\s*:")
+ONESHELL = re.compile(r"(?m)^[^#\n]*\.ONESHELL\b")  # named anywhere: in a list of targets, or in a variable that names one (V4)
+CONDITIONAL = re.compile(r"\s*(?:ifn?eq|ifn?def|else|endif)\b")  # make's own lines, which do not end a recipe
+TARGET_WORD = re.compile(r"[\w./%+@:,=~-]+")  # a target make can put in a recipe line and the shell reads as one plain word
+REDIRECTION = re.compile(r"\d*(?:<<<|<>|<<?|>>|>\||>)(.*)$")  # a word that opens as a redirect: the shell's, not make's
 CD_WORD = re.compile(r"(?:^|[;&|(\s])(?:cd|pushd|popd|chdir)(?=$|[\s;&|)])")
 
 
@@ -644,6 +661,17 @@ class Recipe(str):
         label = super().__new__(cls, text)
         label.goal, label.shown = goal, shown
         return label
+
+
+def unredirected(args):
+    """make's own words: the redirects the shell takes out of the line left aside, each with the file it names."""
+    out, i = [], 0
+    while i < len(args):
+        m = REDIRECTION.match(args[i])
+        i += 1 if not m or m.group(1) else 2
+        if not m:
+            out.append(args[i - 1])
+    return out
 
 
 def make_args(args):
@@ -730,7 +758,7 @@ def make_acts(w, before, here, root, deadline, depth, blind, line=""):
     """A make, read as the Regent ratified it (skills/station/SKILL.md, "Make"). Q2: on a Makefile unratified or STALE, or
     one make would read past what was ratified, it asks as consent, which no grant covers; with no Makefile to read it
     passes. Q1: on a ratified one, each recipe line `make -n` prints is read as if typed in its folder (recipe_acts)."""
-    opts = make_args(w[1:])
+    opts = make_args(unredirected(w[1:]))
     if opts["info"]:
         return []  # make --version, make --help: no Makefile is read
     shown = f"{name(w[0])} {' '.join(opts['targets']) or '(its default goal)'}"
@@ -745,6 +773,11 @@ def make_acts(w, before, here, root, deadline, depth, blind, line=""):
     if blind or where is None or any(re.search(r"[$`]", t) for t in words_) or "-" in opts["files"]:
         return consent("a folder, a file or a word no script can know, so no Makefile can be checked; make runs what it "
                        "reads (skills/station/SKILL.md, Make)")
+    odd = next((t for t in opts["targets"] if not TARGET_WORD.fullmatch(t)), None) \
+        or next((t for t in w[1:] if REDIRECTION.match(t) and re.search(r"['\"\\]\d*[<>]", line)), None)  # '>x' may be a target
+    if odd:
+        return consent(f"the target {odd[:40]!r} holds a character the shell reads as its own: a recipe that hands its "
+                       "target on ($@, $*) would run it, even while the hook reads the recipes")
     if not Path(where).is_dir():
         return []  # make stops: no such folder
     files = [resolve(f, where) for f in opts["files"]] or [station.makefile(Path(where))]
@@ -814,38 +847,55 @@ SED_LONG = {"--quiet", "--silent", "--regexp-extended", "--posix", "--debug", "-
 RG_RUNS = ("--pre", "--hostname-bin")  # rg's options that run a program (QA-station-make-03 W4)
 SED_PLAIN = set("=dDgGhHnNpPxzF")  # sed commands that take nothing
 SED_NUMBER = set("lLqQ")          # and those that take an optional number
-SED_LABEL = set("btTv:")          # and those that take a label (or a version) up to a ';' or a newline
+SED_LABEL = set("btTv:")          # and those that take a label (or a version) up to a blank, a ';', a '}' or a newline
 SED_REST = set("aicrR")           # and those whose text, or the file they read, runs to the end of the line
 LITERAL = "\x01"                  # a $ the shell does not expand (in single quotes, after a backslash): text (W2)
 AWK_RUNS = re.compile(r"[>|`]|\bsystem\b|@load")  # awk's ways to write a file or run a command
 SHELL_TEXT = re.compile(r"-[A-Za-z]*c[A-Za-z]*|/c|-command", re.I)  # bash -c, sh -lc, cmd /c, pwsh -Command
-REDIRECT = re.compile(r"(?:^|[^<>])>[>|]?(.*)$")
+REDIRECT = re.compile(r"(?:<>|>[>|]?)([^<>]*)")  # each redirect that writes in a word: a <> opens its file for writing too (V8)
+PLAIN_EXPANSION = re.compile(r"\$\{[^\"'`{}$\\\s]*\}|\$\([^\"'`()$\\#]*\)|`[^\"'`$\\#]*`")  # one that holds no quote or nesting
+COMMENT_AFTER = tuple(" \t\n;&|(")  # what a # must follow to open a comment
+
+
+def redirects(seg):
+    """The file every redirect that writes in these tokens names: glued to it, or the next token."""
+    for i, tok in enumerate(seg):
+        for m in REDIRECT.finditer(tok):
+            target = m.group(1) or (seg[i + 1] if m.end() == len(tok) and i + 1 < len(seg) else "")
+            if target and not target.startswith("&"):
+                yield target
 
 
 def literal_dollars(text):
     """The text with every $ the shell would not expand (inside single quotes, or after a backslash) made LITERAL, so a
     $ left in a word is one the shell expands (QA-station-make-03 W2). Read as bash reads quotes, on the safe side: a
-    $ in a $'...' string, and one this reader does not follow, stays a $ and asks."""
-    out, i, n, quote = [], 0, len(text), None
+    $ in a $'...' string, and one this reader does not follow, stays a $ and asks. It does not follow a ${ },
+    backticks, or a $( ) inside "...", that holds a quote of its own: from there on every $ stays one (QA-station-make-04 V1)."""
+    out, i, n, quote, dollar = [], 0, len(text), None, False
     while i < n:
-        c = text[i]
+        c, was, dollar = text[i], dollar, False  # was: an unquoted $ just before, so a ' after it opens a $'...'
+        if quote != "'" and (text.startswith("${", i) or c == "`" or quote == '"' and text.startswith("$(", i)) \
+                and not PLAIN_EXPANSION.match(text, i):
+            out.append(text[i:])
+            break
         if quote == "'":
             quote = None if c == "'" else quote
             out.append(LITERAL if c == "$" else c)
         elif c == "\\" and i + 1 < n:  # outside single quotes a backslash makes the next character text
-            out += [c, LITERAL if text[i + 1] == "$" and quote != "$'" else text[i + 1]]
+            out.append(c + (LITERAL if text[i + 1] == "$" and quote != "$'" else text[i + 1]))
             i += 1
         elif quote:  # in "..." or $'...', which a backslash above does not close
             quote = None if c == quote[-1] else quote
             out.append(c)
-        elif c == "#" and (not out or out[-1][-1:] in " \t\n;&|("):
+        elif c == "#" and (not out or out[-1] in COMMENT_AFTER):  # an escaped blank is one item with its backslash: text
             end = text.find("\n", i)
             end = n if end < 0 else end
             out.append(text[i:end])  # a comment: its quotes open nothing
             i = end
             continue
         else:
-            quote = ("$'" if out and out[-1] == "$" else c) if c in "'\"" else None
+            quote = ("$'" if c == "'" and was else c) if c in "'\"" else None  # $"..." is a "..." string
+            dollar = c == "$" and not was  # $$ is the shell's own number: it opens nothing
             out.append(c)
         i += 1
     return "".join(out)
@@ -915,6 +965,13 @@ def git_reads(args):
     return True
 
 
+def option(word):
+    """A word as the command reads it when it is an option once its backslashes are out (\\-i, --pr\\e=x), else as written: a
+    sed script or a pattern keeps its own (QA-station-make-04 V3)."""
+    bare = re.sub(r"\\(.)", r"\1", word)
+    return bare if bare.startswith("-") else word
+
+
 def sed_acts(script):
     """Whether a sed script writes or runs (a w, W or e command after any address, a w or e flag on an s in any
     delimiter), or is one sed would not read: read command by command as GNU sed reads it (QA-station-make-03 W2)."""
@@ -978,13 +1035,17 @@ def sed_acts(script):
         c, i = s[i], i + 1
         if c in "ewW":
             return True
-        if c in "{}" or c in SED_PLAIN:
+        if c == "{":
+            continue  # what it opens needs no ';' before it
+        if c == "}" or c in SED_PLAIN:
             pass
         elif c in SED_NUMBER:
             i = digits(blank(i))
         elif c in SED_LABEL:
-            while i < n and s[i] not in ";\n":
+            i = blank(i)
+            while i < n and s[i] not in " \t;}\n":
                 i += 1
+            continue  # what follows a blank is the next command, with no ';' between (QA-station-make-04 V2)
         elif c in SED_REST:
             while i < n and s[i] != "\n":
                 i += 2 if s[i] == "\\" else 1
@@ -1066,6 +1127,8 @@ def awk_reads(args):
     return program is not None and not AWK_RUNS.search(program) and not any("$" in f for f in [program, *files])
 
 
+AWKS = {"awk", "gawk", "mawk", "nawk"}
+OPTION_READERS = {"find", "git", "sed", "rg"} | AWKS  # readers only as long as no option of theirs writes or runs
 DECLARES = {"declare", "typeset", "local", "readonly"}  # the shell's builtins that assign the names they are given
 
 
@@ -1093,7 +1156,7 @@ def reaches_make(var):
 
 
 def reaches(var, shown):
-    return f"'{shown}' sets {var}, which the environment exports, so it reaches make and every recipe after it as an " \
+    return f"'{shown}' sets or unsets {var}, which the environment exports, so it reaches make and every recipe after it as an " \
            "export would, as a variable set before make does: the hook does not run the line to see"
 
 
@@ -1121,26 +1184,29 @@ def line_changes(line, fingerprinted):
         return None
 
     for seg, w in line_segments(literal_dollars(line)):
-        for i, tok in enumerate(seg):
-            m = REDIRECT.search(tok)
-            target = (m.group(1) or (seg[i + 1] if i + 1 < len(seg) else "")) if m else ""
-            if target and not target.startswith("&") and ("$" in target or hits(target)):
+        for target in redirects(seg):
+            if "$" in target or hits(target):
                 return f"the line writes {hits(target) or text_of(target)} before or while make reads it, and the hook fingerprinted " \
                        "the Makefile before the line ran: what make would read is not what was ratified"
+        if w is not None and any(name(t) == "env" for t in seg) and any(re.match(r"-\w*S|--sp", option(t)) for t in seg):
+            return f"'{text_of(' '.join(seg))[:60]}' gives env a command line as one word (-S), which this reader does not " \
+                   "read: it may change a fingerprinted file before make reads it"
         if w is not None and not w:  # a line of assignments only: they stay set for the make after it (W6)
             var = next((v for v in assigned(seg) if reaches_make(v)), None)
             if var:
                 return reaches(var, text_of(" ".join(seg))[:60])
         if not w:
             continue
-        cmd, args = name(w[0]).lower(), w[1:]
+        cmd, args, typed = name(w[0]).lower(), [option(a) for a in w[1:]], w[1:]
+        before = [name(t) for t in seg[:len(seg) - len(w)]]
         shown = text_of(" ".join(w))[:60]
         if cmd in MAKES or cmd in CD_COMMANDS or (cmd.isdigit() and not args):  # a lone digit: what is left of 2>&1
             continue
         if cmd in DECLARES and any(re.fullmatch(r"-\w*n\w*", a) for a in args):
             return f"'{shown}' makes a name reference, which may point at PATH or a variable the environment exports: " \
                    "an assignment through it reaches make as an export would"
-        var = next((v for v in (assigned(args) if cmd in DECLARES else printf_var(args) if cmd == "printf" else [])
+        var = next((v for v in (assigned(args) if cmd in DECLARES else printf_var(args) if cmd == "printf"
+                                else args[:1] if cmd == "for" else args if cmd == "unset" else [])  # for PATH in ... (V7)
                     if reaches_make(v)), None)
         if var:
             return reaches(var, shown)
@@ -1155,7 +1221,11 @@ def line_changes(line, fingerprinted):
         if (cmd in LINE_READERS and not (cmd == "rg" and any(a.startswith(RG_RUNS) or "$" in a for a in args))) \
                 or (cmd == "find" and not any(a in FIND_WRITES or "$" in a for a in args)) \
                 or (cmd == "git" and git_reads(args) and not any("$" in a for a in args)) \
-                or (cmd == "sed" and sed_reads(args, names)) or (cmd in ("awk", "gawk", "mawk", "nawk") and awk_reads(args)):
+                or (cmd == "sed" and all(sed_reads(a, names) for a in (args, typed))) \
+                or (cmd in AWKS and all(awk_reads(a) for a in (args, typed))):
+            if "xargs" in before and cmd in OPTION_READERS:
+                return f"'{shown}' gets words from xargs, which may be an option that makes it write or run a program: " \
+                       "what it does before make reads is not what its words say"
             continue
         if cmd in NAMED_WRITERS and not (cmd == "cp" and any(re.fullmatch(r"-\w*[rRa]\w*", a) or a in ("--recursive", "--archive")
                                                            for a in args)):
@@ -1166,7 +1236,7 @@ def line_changes(line, fingerprinted):
             if cmd in BACKS_UP and any(BACKUP.fullmatch(a) for a in args):
                 return f"'{shown}' makes a backup, whose name the line does not write out and which may be a protected " \
                        "file, before make reads it: what make would read is not what was ratified"
-            if any("$" in a for a in args) or any(name(t) == "xargs" for t in seg[:len(seg) - len(w)]):
+            if any("$" in a for a in args) or "xargs" in before:
                 return f"'{shown}' writes a file no script can name ($, xargs), which may be a fingerprinted one, before " \
                        "make reads it: what make would read is not what was ratified"
             continue
@@ -1208,8 +1278,8 @@ def oneshell_tails(texts, prefixes):
             if line[:1] in prefixes:
                 group.append((n, line[1:]))
                 continue
-            if not line.strip() or line.lstrip().startswith("#"):
-                continue  # a blank line or a comment does not end a recipe
+            if not line.strip() or line.lstrip().startswith("#") or CONDITIONAL.match(line):
+                continue  # a blank line, a comment or a conditional does not end a recipe
             made = [(k, ln) for k, ln in group if MAKE_REF.search(ln)]
             if len(group) > 1 and made:
                 out.append((file, made[0][0], " | ".join(ln.strip() for _, ln in group)))
@@ -1248,9 +1318,7 @@ def make_line_tails(folder, fp):
             for seg in guard_push.segments(guard_push.data_only(typed)):
                 w = words(seg)
                 cmd = name(w[0]) if w else ""
-                redirect = any((m2 := REDIRECT.search(t)) and not (m2.group(1) or (seg[i + 1] if i + 1 < len(seg) else "&"))
-                               .startswith("&") for i, t in enumerate(seg))
-                if redirect or (w and cmd not in MAKES | CD_COMMANDS | MAKE_LINE_SAFE and not (cmd.isdigit() and len(w) == 1)):
+                if any(redirects(seg)) or (w and cmd not in MAKES | CD_COMMANDS | MAKE_LINE_SAFE and not (cmd.isdigit() and len(w) == 1)):
                     out.append((file, n, line.strip()))
                     break
     return out
@@ -2137,6 +2205,114 @@ def qa3_cases(tmp, pre):
     asks(("cp -r sub/. . && make hello", "cp -R sub/. . && make hello", "cp -a sub/. . && make hello",
           "cp --recursive sub/. . && make hello"),
          "W9 a recursive copy beside a make asks: it may write a Makefile it does not name", "fingerprinted")
+    return cases + qa4_cases(tmp, pre, w, asks, passes)
+
+
+def qa4_cases(tmp, pre, w, asks, passes):
+    """QA-station-make-04 V1-V8, on qa3_cases's Makefile and through its asks and passes, which fill its own list; the
+    cases returned here are the ones that need a Makefile of their own, and the two readers against bash and GNU sed."""
+    asks(("F=Makefile; echo $\"a\" 'b'; cp evil.mk $F; make hello", "F=Makefile; echo $$'\\' 'x'; cp evil.mk $F; make hello",
+          "p='1e sh fix.sh'; echo $$'\\' 'x'; sed -n \"$p\" config.mk; make hello",
+          "P='BEGIN{system(\"sh fix.sh\")}'; echo $$'\\' 'x'; awk \"$P\"; make hello",
+          "F=Makefile; echo a\\ #'\nx'; cp evil.mk $F; make hello"),
+         "V1 a $ bash expands after a $\"...\", a $$'...' or an escaped blank before a # is no text", "fingerprinted")
+    asks(("sed -n ':x e sh fix.sh' config.mk && make hello", "sed -n 'v 4.2 e sh fix.sh' config.mk && make hello",
+          "sed -n -e :x -e 'tx e sh fix.sh' config.mk && make hello"),
+         "V2 a sed command after a label and a blank is read", "fingerprinted")
+    passes(("sed -n ':a N;$!ba;p' config.mk && make hello", "sed -n '/A/{bx};p;:x' config.mk && make hello"),
+           "V2 a sed label that ends at a blank or a brace still reads")
+    asks(("rg --pr\\e=./fix2.sh A config.mk && make hello", "rg --hostname\\-bin=./fix2.sh A config.mk && make hello",
+          "find . -maxdepth 0 \\-exec sh fix.sh \\; && make hello", "find . -maxdepth 0 -ex\\ec sh fix.sh \\; && make hello",
+          "awk \\-f fix.awk config.mk && make hello", "sed -n p \\-i config.mk && make hello", "git log \\-Ox && make hello",
+          "echo -i | xargs sed 's/@echo hi/touch HIT/' Makefile && make hello",
+          "echo '-exec sh fix.sh ;' | xargs find . -maxdepth 0 && make hello",
+          "echo --pre=./fix2.sh | xargs rg A config.mk && make hello", "echo x | xargs git log && make hello",
+          "sed -n -e's/\\/a/g;s/w out//' config.mk && make hello",
+          "echo x | xargs awk '{print}' && make hello", "cp -\\r sub/. . && make hello",
+          "declare \\-x Q=1; make hello", "env -S 'cp evil.mk Makefile'; make hello", "env --split-string='sh fix.sh'; make hello"),
+         "V3 an option written with a backslash, handed over by xargs or inside env -S, is read or asks as consent")
+    passes(("ls | xargs grep A && make hello", "sed -n 's/\\(A\\)/\\1/p' config.mk && make hello",
+            "rg -n '\\bA\\b' config.mk && make hello", "awk -F'\\t' '{print $1}' config.mk && make hello"),
+           "V3 a reader whose options cannot write may take words from xargs, and a pattern keeps its backslashes")
+    asks(("make 'hello;touch HIT'", "make 'hello>HIT'", "make '>HIT'", "make hello\\;x", "make 'hello x'", "make 'hello|x'"),
+         "V5 a target holding a character the shell reads as its own asks as consent", "the target")
+    passes(("make hello 2>&1 | tail -20", "make hello > build.log 2>&1", "make -s hello 2>/dev/null"),
+           "V5 a redirect on make's own line is the shell's, no target")
+    asks(("cd nonexist; make hello", "cd nonexist || make hello", "cd nonexist\nmake hello", "CDPATH=sub; cd x && make hello",
+          "CDPATH=sub cd x && make hello"),
+         "V6 after a cd that may have failed, or that CDPATH may send elsewhere, make's folder is unknown: consent", "a folder")
+    passes(("cd nonexist && make hello", "cd . ; make hello", "cd ./ && make hello"),
+           "V6 a cd that stops the line when it fails, or into a folder that exists, still reads")
+    asks(("for PATH in \"$PWD/sub:$PATH\"; do make hello; done", "unset HOME; make hello", "for HOME in /x; do make hello; done"),
+         "V7 a for loop or an unset on PATH or an exported variable asks as consent, as an assignment does", "reaches make")
+    passes(("for f in a b; do make hello; done", "unset W6X; make hello"), "V7 a loop or unset on any other variable still passes")
+    asks(("printf 'include evil.mk#x' 1<>Makefile && make hello", "echo x <> Makefile && make hello",
+          "echo x >out.txt>Makefile && make hello"),
+         "V8 a <> redirect, and the second redirect in one word, are read as writes", "fingerprinted")
+    passes(("cat <>out.txt && make hello",), "V8 a <> on a file make does not read still passes")
+    cases = [(literal_dollars(line).endswith("$F"), f"V1 past a quote nested in an expansion every $ stays one: {line}")
+             for line in ("echo \"$(echo \"a'b\")\" $F", "echo \"${x:-\"a'b\"}\" $F", "echo `echo 'a\"'\"'\"` $F")]
+    lib = "sub:\n\t$(MAKE) -C lib all\n"
+    for i, (text, cmd) in enumerate((("hello: ; @echo hi\nfoo .ONESHELL:\n" + lib + "\ttouch HIT\n", "make sub"),
+                                     ("O := .ONESHELL\nhello: ; @echo hi\n$(O):\n" + lib + "\ttouch HIT\n", "make sub"),
+                                     (".ONESHELL:\nhello: ; @echo hi\n" + lib + "ifeq (1,1)\n\ttouch HIT\nendif\n", "make sub"),
+                                     (".ONESHELL:\nhello: ; @echo hi\n" + lib + "ifdef X\nelse\n\ttouch HIT\nendif\n", "make sub"),
+                                     ("hello: ; @echo hi\nagain-%: ; $(MAKE) $*\n", "make 'again-hello;touch HIT'"),
+                                     ("hello: ; @echo hi\nagain-%: ; $(MAKE) $*\n", "make 'again-hello>HIT'"))):
+        o = wire.build_fixture(Path(tmp) / f"v4-{i}")
+        (o / "lib").mkdir()
+        (o / "lib" / "Makefile").write_text("all: ; @echo lib\n", encoding="utf-8")
+        (o / "Makefile").write_text(text, encoding="utf-8")
+        station.ratify(o, yes=True)
+        got, why = pre(cmd, sid="v4", cwd=o)
+        cases.append((got == "ask" and why.startswith("consent") and not (o / "HIT").exists(),
+                      f"V4/V5 nothing beside $(MAKE) runs inside the hook ({why[9:60]}): {cmd} on {text!r}"))
+    o = wire.build_fixture(Path(tmp) / "v6")
+    judge.record({"session_id": "v6", "cwd": str(o)}, o, "delete build/** -- the build", "Regent: message")
+    (o / "build").mkdir()
+    for cmd, want in (("cd build/nope; rm -rf ../x", "ask"), ("cd build/nope && rm -rf ../x", "allow"), ("cd build; rm -rf x", "allow")):
+        got, why = pre(cmd, sid="v6", cwd=o)
+        cases.append((got == want, f"V6 a grant covers nothing after a cd that may have failed ({why[:60]}): {cmd} -> {want}"))
+    return cases + differential_cases(tmp)
+
+
+def differential_cases(tmp):
+    """The two readers written by hand, checked against what they model on random text (QA-station-make-04 V1, V2): no $
+    bash expands is read as text, and no sed script read as harmless writes or runs. Seeded, so a failure repeats; bash
+    gets only echo and an empty PATH, sed only scripts already read as harmless, both in an empty folder."""
+    import random  # the self-test alone needs these two
+    import subprocess
+    pick, folder, cases = random.Random(4), Path(tmp) / "differ", []
+    folder.mkdir()
+    bash, sed = shutil.which("bash"), shutil.which("sed")
+
+    def run(argv, given="", env=None):
+        try:
+            r = subprocess.run(argv, input=given, env=env, cwd=str(folder), capture_output=True, text=True, timeout=5)
+            return r.stdout
+        except (subprocess.TimeoutExpired, OSError, UnicodeDecodeError):
+            return ""
+
+    if bash and os.name != "nt":
+        bits = ("'", '"', "$'", '$"', "\\", "$$", "#", " ", "\n", "a", ";echo ", "\\'", "\\ ", "$(echo ", "`echo ", ")", "`",
+                "${x:-", "}", "'a'", '"b"')
+        missed = []
+        for _ in range(250):
+            line = f"echo {''.join(pick.choice(bits) for _ in range(pick.randint(1, 8)))} @$F@"
+            marked = literal_dollars(line)
+            if marked[marked.rindex("@", 0, -1) + 1] == LITERAL and "@HIT@" in run([bash, "-c", line], env={"F": "HIT", "PATH": ""}):
+                missed.append(line)
+        cases.append((not missed, f"V1 no $ bash expands is read as text, on 250 random lines {missed[:2]}"))
+    if sed and "GNU sed" in run([sed, "--version"]):
+        bits = (":x", "b", "t", "T", "v 4.2", " ", ";", "}", "{", "p", "n", "s/a/b/", "1", "$", "/a/", "!", "l 5", "q", "i\\", "\n", "#c",
+                "e echo HIT", "w out", "s/l/echo HIT/e", "s/l/b/w out")
+        missed = []
+        for _ in range(500):
+            script = "".join(pick.choice(bits) for _ in range(pick.randint(1, 6)))
+            if not sed_acts(script) and ("HIT" in run([sed, "-n", script], "l\na\nl\n").splitlines() or any(folder.iterdir())):
+                missed.append(script)
+                break
+        cases.append((not missed, f"V2 no sed script read as harmless writes or runs, on 500 random scripts {missed[:2]}"))
     return cases
 
 
