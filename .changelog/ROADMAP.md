@@ -116,6 +116,7 @@ Decisions taken while writing the Manual, waiting to be applied (dated; the sour
 | N14 | projects already carrying the old step letter in ledgers, Orders and trailers | a migration step rewrites regency-owned shapes, or history stays and new ids use `S##` |
 | N18 | `main`'s ruleset wants signed commits and a linear history; the re-authored history is unsigned and holds one merge (`053f97d`), so every push of `main` bypasses it | sign from now on and re-sign the history, or drop those two rules |
 | N32 | a download, a file or a decoder piped into a shell (`curl … \| sh`, `cat x.sh \| bash`, `base64 -d \| bash`) runs with no ask: the guards read only what the line itself prints | leave it, as `bash x.sh` is not asked about; or ask only where the text comes from the network or a decoder |
+| N34 | a line that itself brings the Makefile (`git clone … x && cd x && make`, `./configure && make`) runs its make with no ask: the hook finds no Makefile yet, and a make with none passes (`skills/station/SKILL.md`, "Make") | leave it, as a make with no Makefile passes today; or ask as consent when the line could write one first, which also asks on every `./configure && make` |
 
 Closed 2026-12-24: N33 (the Regent: the pre-push check also covers a session opened in the folder above its clones;
 `library/hooks.md` §2).
