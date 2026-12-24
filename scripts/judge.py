@@ -183,11 +183,26 @@ def head_names(head):
         return bool(re.match(rb"ref:\s*refs/|[0-9a-fA-F]{40}", text.read(255)))
 
 
+def points_at_repository(file):
+    """True when git follows a .git file to a repository (read_gitfile): 'gitdir: <place>', the place read from the file's
+    folder, being a repository's own, or a linked worktree's, whose commondir holds the objects and refs. A stale pointer
+    is none (QA-grant-latest-06 N20), nor is a file that cannot be read: the search then goes on, and finds more."""
+    try:
+        named = re.match(r"gitdir: ([^\r\n]+)", file.read_text(encoding="utf-8", errors="surrogateescape"))
+        place = file.parent / named.group(1) if named else None
+        if place is None or git_reads(place):
+            return place is not None
+        shared = place / (place / "commondir").read_text(encoding="utf-8", errors="surrogateescape").strip()
+        return head_names(place / "HEAD") and all(os.path.isdir(shared / part) for part in ("objects", "refs"))
+    except (OSError, ValueError):
+        return False
+
+
 def bare_meets(folder, names):
     """What git clean's single -f does with a folder below where it runs, as git reads it: 'found' for a bare repository,
-    which it removes; 'passed' for a repository with a work tree (its .git a file, or a folder git reads as one), which it
-    leaves whole with all below it; None for any other folder, which it goes through."""
-    if GIT in names and (not os.path.isdir(folder / GIT) or git_reads(folder / GIT)):
+    which it removes; 'passed' for a repository with a work tree (its .git a folder git reads as one, or a file pointing at
+    one: points_at_repository), which it leaves whole with all below it; None for any other folder, which it goes through."""
+    if GIT in names and (git_reads(folder / GIT) if os.path.isdir(folder / GIT) else points_at_repository(folder / GIT)):
         return "passed"
     return "found" if set(BARE) <= names and git_reads(folder) else None
 
@@ -869,6 +884,20 @@ def landing_cases(tmp, root, event):
     real = Path(os.path.realpath(str(bc)))
     cases.append((repositories_below(bc, bc, bare=True) == [real / "data" / "inner.git", real / "detached.git", real / "top.git"],
                   "git clean's single -f reaches the bare repositories git reads as one: a clone passed whole, a folder only shaped like one searched through"))
+    stale = wire.build_fixture(Path(tmp) / "stale")  # a .git file: passed whole only when git follows it (QA-grant-latest-06 N20)
+    trees = Path(tmp) / "shared" / ".git"
+    for folder in (stale / "gone" / "in.git", stale / "tree" / "in.git", stale / "module" / "in.git", trees, trees / "modules" / "m"):
+        for part in ("objects", "refs"):
+            (folder / part).mkdir(parents=True, exist_ok=True)
+        (folder / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+    (trees / "worktrees" / "tree").mkdir(parents=True)
+    (trees / "worktrees" / "tree" / "HEAD").write_text("ref: refs/heads/t\n", encoding="utf-8")
+    (trees / "worktrees" / "tree" / "commondir").write_text("../..\n", encoding="utf-8")
+    for name, place in (("gone", trees / "worktrees" / "gone"), ("tree", trees / "worktrees" / "tree"),
+                        ("module", Path("..") / ".." / "shared" / ".git" / "modules" / "m")):
+        (stale / name / ".git").write_text(f"gitdir: {place}\n", encoding="utf-8")
+    cases.append((repositories_below(stale, stale, bare=True) == [Path(os.path.realpath(str(stale))) / "gone" / "in.git"],
+                  "N20 a stale .git pointer hides no bare repository below it; a linked worktree and a submodule are passed whole"))
     return cases
 
 
