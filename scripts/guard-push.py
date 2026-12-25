@@ -341,7 +341,10 @@ TEXT_RUNNERS = SHELLS | {"flock", "script", "watch", "su", "parallel"}  # what t
 
 def runs_text(seg):
     """True when a segment hands a text to a shell: one of TEXT_RUNNERS among its first three words, or, behind a program
-    that runs what follows it (timeout -k 5 60 bash -c '...'), anywhere before the first word that holds a blank."""
+    that runs what follows it (timeout -k 5 60 bash -c '...'), anywhere before the first word that holds a blank; or git
+    submodule foreach, whose one word a shell runs in every submodule."""
+    if "submodule" in seg and "foreach" in seg:
+        return True
     head = seg[:next((i for i, t in enumerate(seg) if re.search(r"\s", t)), len(seg))]
     led = seg and basename(seg[0]) in BEFORE_SHELL | set(RUNS_NEXT) | TEXT_RUNNERS
     return any(basename(t).rsplit(".", 1)[0] in TEXT_RUNNERS for t in (head if led else seg[:3]))
@@ -470,8 +473,9 @@ def real_upstream(cwd):
 # ---------- decision ---------------------------------------------------------------------------
 
 def norm(ref):
-    """The branch a destination lands on: git also matches heads/main against refs/heads/main."""
-    return re.sub(r"^(?:refs/)?heads/", "", ref.lstrip("+"))
+    """The branch a destination lands on: git also matches heads/main against refs/heads/main, and no ref holds a
+    backslash, so one left in the word is the shell's escape (m\\ain is main: QA-grant-latest-03 D4)."""
+    return re.sub(r"^(?:refs/)?heads/", "", ref.replace("\\", "").lstrip("+"))
 
 
 def no_grant(branch, cwd):
@@ -599,6 +603,12 @@ def hook():
 # ---------- self-test and snippet --------------------------------------------------------------
 
 CASES = [  # command, current branch, upstream branch, expected
+    ("git submodule foreach 'git push origin main'", "feat", "feat", "deny"),
+    ("git submodule foreach git push origin main", "feat", "feat", "deny"),
+    ("git submodule foreach 'git push origin feat'", "feat", "feat", "allow"),
+    ("git push origin m\\ain", "feat", "feat", "deny"),
+    ("git push origin HEAD:refs/heads/m\\ain", "feat", "feat", "deny"),
+    ("git push origin fe\\at", "feat", "feat", "allow"),
     ("timeout 60 git push origin main", "feat", "feat", "deny"),
     ("timeout -k 5 -s KILL 60 bash -c 'git push origin main'", "feat", "feat", "deny"),
     ("flock /tmp/l -c 'git push origin main'", "feat", "feat", "deny"),
