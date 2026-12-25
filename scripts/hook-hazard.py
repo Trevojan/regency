@@ -44,6 +44,7 @@ import fnmatch
 import importlib.util
 import os
 import re
+import shlex
 import shutil
 import sys
 import tempfile
@@ -156,7 +157,8 @@ def classify_git(args):
     flags = set(rest)
     if verb == "reset" and "--hard" in flags:
         return "discard", "git reset --hard"
-    if verb == "clean" and any(f == "--force" or (f.startswith("-") and not f.startswith("--") and "f" in f) for f in rest):
+    if verb == "clean" and any(f == "--force" or (f.startswith("-") and not f.startswith("--") and "f" in f) for f in rest) \
+            and not dry_run(rest):
         return "delete", "git clean -f"
     if verb == "checkout" and ("--" in rest or "." in rest):
         return "discard", "git checkout -- <paths>"
@@ -358,6 +360,30 @@ def takes_pattern(word):
     """A word of git clean whose pattern is the next word: -e, a short cluster ending at its first e, --exclude cut to a
     prefix (a pattern glued on, -ekeep or --exclude=keep, is in the word itself)."""
     return bool(re.fullmatch(r"-[^-e]*e", word)) or (len(word) > 2 and "--exclude".startswith(word))
+
+
+def clean_words(rest):
+    """The option words git clean reads in its arguments, a pattern of -e or --exclude and all after '--' left out."""
+    out, left = [], iter(rest)
+    for word in left:
+        if word == "--":
+            break
+        out += [word] if word.startswith("-") else []
+        if takes_pattern(word):
+            next(left, None)
+    return out
+
+
+def gives(rest, letter):
+    """Whether git clean is given a one-letter option, alone or in a cluster before its first e (whose rest is a pattern)."""
+    return any(letter in re.match(r"-([^-e]*)", word).group(1) for word in clean_words(rest) if not word.startswith("--"))
+
+
+def dry_run(rest):
+    """git clean -n or --dry-run removes nothing, however many -f stand beside it (QA-grant-latest-06 N18); a --no-dry-run
+    may take it back."""
+    given = clean_words(rest)
+    return (gives(rest, "n") or "--dry-run" in given) and not any(word.startswith("--no") for word in given)
 
 
 def clean_args(rest):
@@ -613,6 +639,30 @@ def git_folder(args, here):
     return where
 
 
+SWITCHED = {"rd", "del", "erase"}  # cmd's own names of a removal: their options are written /s, /q, /a:h
+SWITCH = re.compile(r"/[A-Za-z](?::\S*)?")
+
+
+def taken(cmd, arg, here):
+    """The path a removal is given: for rm and unlink on a link by its own name, the link and not what it leads to
+    (judge.Entry)."""
+    p = resolve(arg, here)
+    named = p is not None and cmd in ("rm", "unlink") and not GLOB.search(arg) and arg[-1:] != "/" and p.name not in ("", "..")
+    return judge.Entry(p) if named and p.is_symlink() else p
+
+
+def foreach_text(args):
+    """The command 'git submodule foreach' runs in every submodule, as a line: its one word is a shell's text, several are a
+    command's words. None for any other git command."""
+    j = 0
+    while j < len(args) and args[j].startswith("-"):
+        j += 2 if args[j] in guard_push.GIT_VALUE_OPTS else 1
+    if args[j:j + 1] != ["submodule"]:
+        return None
+    rest = [a for a in args[j + 1:] if a not in ("-q", "--quiet", "--recursive")] if "foreach" in args[j + 1:] else []
+    return (rest[1] if len(rest) == 2 else shlex.join(rest[1:])) if rest[:1] == ["foreach"] and rest[1:] else None
+
+
 def act_paths(kind, label, w, here, root=None, deadline=None):
     """The paths an act names, for a grant to cover: [] names none (it needs '**'); a None in the list is one no script can
     know, which no grant covers; None = never grantable. A git act is judged where it runs: what it names resolves against
@@ -625,7 +675,9 @@ def act_paths(kind, label, w, here, root=None, deadline=None):
         return None
     if cmd in RM_COMMANDS:
         written, deep = operands(args), recursive(cmd, args)
-        return ([resolve(a, here) for a in written] + reached(written if deep else [], here, root, deadline)
+        if cmd in SWITCHED:
+            written = [a for a in written if not SWITCH.fullmatch(a)]
+        return ([taken(cmd, a, here) for a in written] + reached(written if deep else [], here, root, deadline)
                 + own_git(written, here, root, deep, deadline) + linked(written, here, root, deadline) or [None])
     if cmd == "find":
         written = find_paths(args) or ["."]
@@ -645,7 +697,7 @@ def act_paths(kind, label, w, here, root=None, deadline=None):
         if label == "git clean -f":  # a second -f reaches every repository below, one -f the bare ones (QA-grant-latest-05 N13)
             forced, paths = clean_args(rest)
         paths = [pathspec(a, root) for a in paths]
-        if label == "git clean -f":
+        if label == "git clean -f" and (paths or gives(rest, "d")):  # with neither, it enters no untracked folder (N18)
             below = reached(paths or ["."], where, root, deadline, bare=forced < 2)
         if paths:
             return [resolve(a, where) for a in paths] + below
@@ -663,6 +715,17 @@ def cd_unsure(text, target, there):
     if ("CDPATH" in text or os.environ.get("CDPATH")) and not re.match(r"[/~.]|[A-Za-z]:", target[0]):
         return True
     return bool(CD_GOES_ON.search(text)) and not os.path.isdir(str(there))
+
+
+def after_cd(w, text, here, physical):
+    """Where a cd, pushd, popd or Push-Location leaves the shell, or None when no script here can know."""
+    target = [t for t in operands(w[1:]) if t.lower() != "/d"]  # cmd's cd /d <folder>
+    option = cd_mode(w[1:]) if name(w[0]) == "cd" else None
+    # a 'cd' inside ( ) ends with it, and which ones those are is more than this reader follows
+    if "(" in text or not target or target[0] == "-":
+        return None
+    there = moved(target[0], here, physical if option is None else option)
+    return None if there is None or cd_unsure(text, target, there) else there
 
 
 def acts(command, cwd, depth=0, root=None, deadline=None, physical=False, makes=True, line=None):
@@ -688,8 +751,11 @@ def acts(command, cwd, depth=0, root=None, deadline=None, physical=False, makes=
             for t in dict.fromkeys((joined, guard_push.unescaped(joined))):
                 if len(guard_push.segments(t)) > 1:  # with no operator in it, the words below are that line
                     out += acts(t, here, depth + 1, root, deadline, physical, makes, line)
-            for inner in guard_push.segments(joined):  # and it runs in this shell: a set in it stays set (N17)
+            for inner in guard_push.segments(joined):  # and it runs in this shell: a set in it stays set (N17), a cd too
                 physical = line_mode(inner, physical, text) if name(inner[0]) in ("set", "shopt") else physical
+                run = words(inner)
+                if run and name(run[0]) in CD_COMMANDS and inner != w:  # when it is the line's own words, it moves below
+                    here = after_cd(run, f"{text}\n{joined}", here, physical)
         if depth < 3 and any(name(t) in TEXT_RUNNERS for t in seg[:1] + w[:1] + seg[:len(seg) - len(w)]):
             for t in shell_texts(seg):  # `bash -c make`: one word is a command too (D7), after a '--' too (N3)
                 out += acts(t, here, depth + 1, root, deadline, started, makes, line)
@@ -698,14 +764,11 @@ def acts(command, cwd, depth=0, root=None, deadline=None, physical=False, makes=
             physical = line_mode(w, physical, text)
             continue
         if w and name(w[0]) in CD_COMMANDS:
-            target = [t for t in operands(w[1:]) if t.lower() != "/d"]  # cmd's cd /d <folder>
-            option = cd_mode(w[1:]) if name(w[0]) == "cd" else None
-            mode = physical if option is None else option
-            # a 'cd' inside ( ) ends with it, and which ones those are is more than this reader follows
-            here = None if "(" in text or not target or target[0] == "-" else moved(target[0], here, mode)
-            if here is not None and cd_unsure(text, target, here):
-                here = None
+            here = after_cd(w, text, here, physical)
             continue
+        each = foreach_text(w[1:]) if depth < 3 and w and name(w[0]) == "git" else None
+        if each:  # in every submodule: a repository of its own, which no grant of this one covers
+            out += acts(each, None, depth + 1, root, deadline, False, makes, line)
         before = seg[:len(seg) - len(w)]
         blind = SUBSTITUTION.search(text) or any(name(t) in PLACES_NOTHING or t.split("=")[0] in ("-C", "--chdir") for t in before)
         run = words(w[1:]) if w and name(w[0]) in ("sudo", "doas") else w
@@ -1922,6 +1985,7 @@ def selftest():
         cases.append((verdict(out) == "ask" and "STALE" in reason(out), "a changed table is STALE: it grants nothing and says so"))
         cases += make_cases(tmp, ev, verdict, reason)
         cases += reach_cases(tmp, ev, verdict)
+        cases += place_cases(tmp, ev, verdict, reason)
         cases += runner_cases(tmp, ev, verdict)
         cases += segments_comments_cases(tmp, ev, verdict, reason)
         return wire.check(cases)
@@ -2867,6 +2931,84 @@ def glob_reading_cases(tmp, ev, verdict, reason):
     except OutOfTime:
         stopped = True
     cases.append((stopped, "a glob's reading stops at the deadline between two names"))
+    return cases
+
+
+def place_cases(tmp, ev, verdict, reason):
+    """What a grant names and what an act lands on (guards-followups): a name with a leading dot (D3), a '..' past a link
+    outside (N3), a link inside the repository (N4), a submodule's git folder (N25), a submodule foreach, a folder only
+    shaped like a repository (N9, N14), a git clean that removes no folder (N18), a cd inside an eval, cmd's switches."""
+    top = Path(tmp) / "place"
+    w, bare = wire.build_fixture(top / "work"), wire.build_fixture(top / "bare")
+    far = top / "a" / "b" / "c" / "outside"
+    for folder in (far, top / "a" / "b" / "keep", top / "keep", w / "env", w / "inner" / "f", w / "data" / "objects", w / "data" / "refs",
+                   w / "data" / "in", w / "up" / "in", w / "nested" / ".git"):
+        folder.mkdir(parents=True, exist_ok=True)
+    (w / "data" / "HEAD").write_text("not a repository\n", encoding="utf-8")
+    shutil.copytree(w / "data", w / "up" / "data")
+    (w / ".env").write_text("x\n", encoding="utf-8")
+    for place in (w / ".git", w / ".git" / "modules" / "sub", bare / "v.git"):
+        for part in ("objects", "refs"):
+            (place / part).mkdir(parents=True, exist_ok=True)
+        (place / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+    cases = []
+
+    def reads(cmds, want, label, sid, cwd=w, tool="Bash"):
+        for cmd in cmds:
+            got = verdict(respond(ev("PreToolUse", cmd, sid=sid, cwd=cwd, tool=tool)))
+            cases.append((got == want, f"{label} -> {want}: {cmd!r}"))
+
+    def grant(sid, spec, repo=w):
+        judge.record(ev("x", "", sid=sid), repo, f"{spec} -- a place", "Regent: message")
+
+    grant("pe", "delete env/**")
+    grant("pd", "delete .env")
+    for how in ("delete", "discard", "history"):
+        grant("pa", f"{how} **")
+    grant("pb", "delete **", bare)
+    reads(("rm .env", "rm -rf .env/x"), "ask", "D3 a grant on env/** does not cover .env", "pe")
+    reads(("rm -rf env/x", "rm -rf ./env"), "allow", "D3 and covers env", "pe")
+    reads(("rm .env",), "allow", "D3 a glob that opens with a dot covers the name it spells", "pd")
+    reads(("rm env", "rm -rf .envx"), "ask", "D3 and no other", "pd")
+    reads(("git -C .git/modules/sub reset --hard", "cd .git/modules/sub && git reset --hard", "git -C .git/modules/sub/refs push -f origin x"),
+          "ask", "N25 a git act in a submodule's git folder runs in the submodule", "pa")
+    reads(("git -C .git reset --hard", "git -C .git/refs branch -D x"), "allow", "N25 and one in the repository's own .git in this repository", "pa")
+    reads(("git submodule foreach git reset --hard", "git submodule foreach 'git reset --hard'", "git submodule --quiet foreach --recursive 'rm -rf x'",
+           "git -c a.b=c submodule foreach -q git clean -fdx", "git submodule foreach 'git status; git checkout -- .'",
+           "bash -c 'git submodule foreach git reset --hard'"), "ask", "a submodule foreach acts in repositories no grant of this one covers", "pa")
+    reads(("git submodule foreach 'kubectl delete ns web'",), "deny", "and a cloud write in one is still a cloud write", "pa")
+    reads(("git submodule foreach git status", "git submodule update --init", "git submodule foreach 'echo rm -rf x'"), "allow",
+          "and one that only reads runs", "pa")
+    reads(("rm -rf data/objects", "rm -rf data", "rm -rf up", "find data -delete", "git -C data reset --hard"), "allow",
+          "N9, N14 a folder shaped like a bare repository whose HEAD git does not read is a folder", "pa")
+    reads(("git clean -f", "git clean -fx", "git clean -ff", "git clean -fdxn", "git clean -ffdx --dry-run", "git clean -n -fd v.git", "git clean -f -e d"),
+          "allow", "N18 a git clean that enters no untracked folder, or removes nothing, reaches no repository", "pb", bare)
+    reads(("git clean -fd", "git clean -f v.git", "git clean -f -- .", "git clean -fd -e -n", "git clean -fde n", "git clean -fdX", "git clean -fdn --no-dry-run"),
+          "ask", "N18 and one that may still does", "pb", bare)
+    reads(("eval 'cd ../bare' && git reset --hard", "eval 'cd ../bare; true'; git reset --hard", 'eval "cd nested" && git push -f origin x'),
+          "ask", "a cd inside an eval moves the shell", "pa")
+    reads(("eval 'cd env' && rm -rf x", "eval cd env && rm -rf x"), "allow", "and one that stays in the repository stays covered", "pa")
+    reads(("rd /s /q env", "del /f /s /q env", "del /a:h env"), "allow", "cmd's switches are no paths", "pe", tool="PowerShell")
+    reads(("rd /s /q src",), "ask", "and its path still is", "pe", tool="PowerShell")
+    try:
+        (w / "build2").symlink_to(w / "inner", target_is_directory=True)
+        (w / "out").symlink_to(far, target_is_directory=True)
+        (top / "alias").symlink_to(w, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        return cases  # no link can be made here
+    grant("pk", f"delete {(top / 'keep').as_posix()}/**")
+    reads(("rm -rf out/../../keep", "rm -rf out/../../keep/x"), "ask", "N3 a '..' past a link climbs from where the link leads", "pk")
+    reads(("rm -rf ../keep", "rm -rf src/../../keep/x"), "allow", "N3 and one past a folder is read as written", "pk")
+    out = reason(respond(ev("PreToolUse", "rm -rf out/../../keep", sid="pa", cwd=w)))
+    cases.append((f"delete {(top / 'a' / 'b' / 'keep').resolve().as_posix()}/** for" in out, f"N3 the Judge proposes where it lands ({out[-120:]})"))
+    grant("pl", "delete build2/**")
+    grant("pi", "delete inner/**")
+    reads(("rm -rf build2/*", "find build2/ -delete", "rm -rf build2/f", "rm -rf build2/"), "ask", "N4 a glob does not cover where a link of its name leads", "pl")
+    reads(("rm build2", "unlink build2", "rm -rf ./build2"), "allow", "N4 rm on the link by its own name takes the link", "pl")
+    reads(("rm -rf build2/*", "rm -rf build2/f"), "allow", "N4 a glob covers what lands in it, through a link too", "pi")
+    reads(("rm build2",), "ask", "N4 and not a link that leads to it", "pi")
+    reads(("rm out", "rm -rf out"), "ask", "a link that leads out still asks by its own name (judge.md section 2, 'the last one too')", "pa")
+    reads(("rm -rf src", "git reset --hard"), "allow", "a session opened through a link finds the grant given to the folder", "pa", top / "alias")
     return cases
 
 

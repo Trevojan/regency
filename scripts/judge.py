@@ -106,29 +106,40 @@ def matches(path, glob):
     return fnmatch.fnmatchcase(p, g) or (g.endswith("/**") and p == g[:-3])
 
 
+class Entry(type(Path())):
+    """A path an act takes as the name it is, a symbolic link among them, not as what the link leads to: rm and unlink on
+    a link written with no '/' after it. relative() lands the folder it is in and keeps its last name."""
+
+
 def relative(path, repo):
-    """The act's path as a grant reads it: relative posix inside the repository ('' = its root), else absolute. A path
-    written inside is inside only where the file system lands it (lands_in); otherwise it reads as that place."""
-    written = Path(os.path.normpath(str(path)))
-    try:
-        inside = written.relative_to(Path(os.path.normpath(str(repo))))
-    except ValueError:
-        return written.as_posix()
-    if lands_in(path, repo) and not in_own_git(path, repo):
-        return inside.as_posix().strip(".")
-    return Path(os.path.realpath(str(path))).as_posix()
+    """The act's path as a grant reads it: relative posix inside the repository ('' = its root), else absolute, and in both
+    the place the file system lands it, so a glob covers what it names and not where a link of that name leads
+    (QA-grant-latest-04 N4). A path written outside the repository reads as written, unless a '..' in it climbs from where
+    a link leads: then as the place it lands (N3)."""
+    written, real = Path(os.path.normpath(str(path))), Path(os.path.realpath(str(path)))
+    if not written.is_relative_to(Path(os.path.normpath(str(repo)))):
+        return (written if real == Path(os.path.realpath(str(written))) else real).as_posix()
+    if not lands_in(path, repo) or in_own_git(path, repo):
+        return real.as_posix()
+    if isinstance(path, Entry):
+        real = Path(os.path.realpath(str(path.parent)), path.name)
+        if not lands_in(path.parent, repo) or in_own_git(path.parent, repo):
+            return real.as_posix()  # the link itself is elsewhere, though it leads back in
+    inside = real.relative_to(Path(os.path.realpath(str(repo)))).as_posix()
+    return "" if inside == "." else inside
 
 
 def lands_in(path, repo):
     """True when the file system lands the path in this repository: under its root once every symbolic link is followed,
     and in no repository nested in its work tree. The repository's own .git is in it, so a git act run there runs in this
-    repository; a path an act names there is a place of its own (in_own_git)."""
+    repository, short of a repository's folder git keeps below it (.git/modules/<sub>: QA-grant-latest-07 N25); a path an
+    act names there is a place of its own (in_own_git)."""
     real, top = Path(os.path.realpath(str(path))), Path(os.path.realpath(str(repo)))
     way = [real] + list(real.parents)
     if top not in way:
         return False
-    if top / ".git" in way:
-        return True
+    if top / GIT in way:
+        return not any(git_reads(folder) for folder in way[:way.index(top / GIT)])
     return not any(holds_repository(folder) for folder in way[:way.index(top)])
 
 
@@ -153,13 +164,9 @@ WALK_SECONDS = 3.0  # what one hook call may spend looking below the folders an 
 
 
 def holds_repository(folder):
-    """A folder git runs in as a repository of its own: it holds a .git (a clone, a submodule), or it is a bare one."""
-    return (folder / GIT).exists() or all((folder / part).exists() for part in BARE)
-
-
-def is_repository(names):
-    """The same mark, read off a folder's listing."""
-    return GIT in names or set(BARE) <= names
+    """A folder git runs in as a repository of its own: it holds a .git (a clone, a submodule), or it is a bare one, as git
+    reads one (git_reads: a plain folder only shaped like one is none, QA-grant-latest-04 N9)."""
+    return (folder / GIT).exists() or git_reads(folder)
 
 
 def git_reads(folder):
@@ -168,7 +175,7 @@ def git_reads(folder):
     be read reads as one: nothing here can tell it is not."""
     try:
         named = head_names(folder / "HEAD")
-    except FileNotFoundError:
+    except (FileNotFoundError, NotADirectoryError):
         return False
     except OSError:
         return True
@@ -208,9 +215,9 @@ def bare_meets(folder, names):
 
 
 def repository_meets(folder, names):
-    """What a recursive removal meets at a folder below the one it names: 'found' for a repository of its own, by its
-    names (a .git, or HEAD, objects and refs), else None."""
-    return "found" if is_repository(names) else None
+    """What a recursive removal meets at a folder below the one it names: 'found' for a repository of its own (a .git, or a
+    bare one as git reads it, the mark holds_repository reads; QA-grant-latest-05 N14), else None."""
+    return "found" if GIT in names or (set(BARE) <= names and git_reads(folder)) else None
 
 
 def repositories_below(path, repo, pick=None, deadline=None, bare=False):
@@ -406,9 +413,14 @@ def state(path):
     return "ok" if load_record()["stores"].get(key(path)) == fingerprint(text) else "STALE"
 
 
+def same_repo(cell, repo):
+    """Whether a grant's repository is this one, by either name when one of them comes through a symbolic link."""
+    return norm(cell) == key(repo) or key(os.path.realpath(cell)) == key(os.path.realpath(str(repo)))
+
+
 def applies(cell, scope, repo):
     c = (cell or "").strip()
-    return (c == "." and scope == "repo") or c == "*" or (c != "." and norm(c) == key(repo))
+    return (c == "." and scope == "repo") or c == "*" or (c not in ("", ".") and same_repo(c, repo))
 
 
 def render(text, new_rows):
@@ -471,7 +483,7 @@ def record(event, repo, spec, by):
 def grants(event, repo):
     """Every grant in force for this repository: session ones and the rows of each store that reads ok."""
     out = [dict(g, store="session") for g in (wire.load_state(event, "grants") or {}).get("grants", [])
-           if g.get("repo") in (key(repo), "*")]
+           if applies(g.get("repo"), "session", repo)]
     for scope, path in file_stores(repo):
         if state(path) == "ok":
             out += [dict(r, store=f"{scope} {path}") for r in rows(read(path)) if applies(r["repo"], scope, repo)]
@@ -898,6 +910,30 @@ def landing_cases(tmp, root, event):
         (stale / name / ".git").write_text(f"gitdir: {place}\n", encoding="utf-8")
     cases.append((repositories_below(stale, stale, bare=True) == [Path(os.path.realpath(str(stale))) / "gone" / "in.git"],
                   "N20 a stale .git pointer hides no bare repository below it; a linked worktree and a submodule are passed whole"))
+    heads = Path(tmp) / "heads"  # a HEAD as git reads it: a link into refs/, one unreadable, none (QA-grant-latest-06 J6, J7, J12)
+    for name in ("linked", "astray", "unread", "none", "detached", "cut", "noobjects"):
+        for part in ("refs",) if name == "noobjects" else ("objects", "refs"):
+            (heads / name / part).mkdir(parents=True)
+    (heads / "linked" / "HEAD").symlink_to("refs/heads/main")
+    (heads / "astray" / "HEAD").symlink_to("elsewhere")
+    (heads / "unread" / "HEAD").mkdir()  # opening it fails, as a file this user cannot read does
+    (heads / "detached" / "HEAD").write_text("a" * 40 + "\n", encoding="utf-8")
+    (heads / "cut" / "HEAD").write_text("a" * 39 + "\n", encoding="utf-8")
+    (heads / "noobjects" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+    cases.append(([n for n in ("linked", "astray", "unread", "none", "detached", "cut", "noobjects") if holds_repository(heads / n)]
+                  == ["linked", "unread", "detached"], "a bare repository is one git reads, or one whose HEAD cannot be read"))
+    shaped = wire.build_fixture(Path(tmp) / "shaped")
+    for name, head in (("data", "not a repository\n"), ("real", "ref: refs/heads/main\n")):
+        for part in ("objects", "refs"):
+            (shaped / name / part).mkdir(parents=True)
+        (shaped / name / "HEAD").write_text(head, encoding="utf-8")
+    cases.append((repositories_below(shaped, shaped) == [Path(os.path.realpath(str(shaped))) / "real"],
+                  "N14 a recursive removal meets a bare repository below, and no folder only shaped like one"))
+    back = outside / "back"
+    back.symlink_to(root / "src", target_is_directory=True)
+    cases.append((relative(Entry(root / "link" / "back"), root) == (outside.resolve() / "back").as_posix()
+                  and relative(root / "link" / "back" / "x", root) == "src/x",
+                  "a link that is itself outside is a place outside, though it leads back in"))
     return cases
 
 
