@@ -167,7 +167,9 @@ that command (`guard_push.RUNS_NEXT`, with each one's options and operands: `tim
 `watch '…'`, `su -c '…'`); where the program gives it words, a time or a folder of its own (`xargs`, `parallel`, `entr`,
 `watch`, `chroot`, `systemd-run`) no grant covers it. A program the table does not name hides the command (`mytool rm x`).
 An `eval`'s words are read as the line they join into, so an
-operator it quotes separates commands (`eval true '&&' rm -rf x`, N23). A shell that takes its commands from its input
+operator it quotes separates commands (`eval true '&&' rm -rf x`, N23), and a `cd` in it moves the shell. What
+`git submodule foreach` runs is read as a command in every submodule, which no grant covers. A shell that takes its
+commands from its input
 (`… | bash`, `sh -s`, `source /dev/stdin`, `bash <(…)`) has the text the line itself writes for it read as commands
 (`guard_push.fed_texts`, N21; both shell guards): what every `echo`, `printf`, `yes` and here-string before it on the
 line prints, and an `echo` in the `<( )` it reads. Not read, so the act runs with no ask: what a file, a download or
@@ -180,10 +182,11 @@ path is placed where the file system lands it (bash's `~+` is the folder the she
 folders no script knows: N28; so is where a `cd` leaves the shell when its folder does not exist and the line goes on, or
 when `CDPATH` may send it elsewhere), and a git act runs in the repository git finds. `**` and every relative
 glob stop short of a place a link leads out to, of a repository nested in the work tree (a folder holding its own
-`.git`, or `HEAD`, `objects` and `refs`) and of the repository's own `.git`. A recursive removal (`rm -r`, `find`,
+`.git`, or a bare one as git reads it) and of the repository's own `.git`. A recursive removal (`rm -r`, `find`,
 `Remove-Item -Recurse`, `rd /s`, `del /s`, `git clean -ff`) also reaches every repository nested below a folder it names
-(the Regent, 2026-11-23), and the `.git` when it names the root (the Regent, 2026-11-25); `git clean -f` reaches every
-bare repository there, as git reads one, and git clean never the `.git`. The agents' shell may set `dotglob`,
+(the Regent, 2026-11-23), and the `.git` when it names the root (the Regent, 2026-11-25); `git clean -f`, given a `-d`
+or a path, reaches every
+bare repository there, and git clean never the `.git`. The agents' shell may set `dotglob`,
 `GLOBIGNORE` or `globstar`, and a hook cannot see an option set outside the line, so every removal whose glob on the root
 could reach the `.git` under any of them reaches it too, `rm -rf *` included (the Regent, 2026-11-25). Such a place asks
 unless an absolute glob names it; a folder no script can know (`cd "$X"`, a `popd`, `--git-dir`, `--work-tree`) is
@@ -191,9 +194,10 @@ covered by no grant. The rule, and the places known where this reader reads less
 `library/judge.md` §2: a line read as physical where bash may be logical (N17); a git pathspec with magic or a wildcard
 read as all it could match (N19); a glob's first wildcard
 part read wider than bash (a bracket holding a class, `fnmatch`'s `[^…]`) and the rest of it not read; a dot folder a
-glob's wildcard picks under `dotglob` or `GLOBIGNORE`, which the search below skips, with any repository nested in it; a folder only shaped like a bare repository (N9, N14); a `..` that climbs out of the
-repository's text (N3); a link that stays inside, matched as written (N4); a link or repository the line itself makes
-(R6). Not read either: the glob options `nocaseglob` (`.G*` reaches the `.git` under it) and `extglob` (`!(…)` and `@(…)`
+glob's wildcard picks under `dotglob` or `GLOBIGNORE`, which the search below skips, with any repository nested in it; a
+link that leads out,
+removed by its own name, read as the place it leads to (N7); a link or repository the line itself makes (R6). Not read
+either: the glob options `nocaseglob` (`.G*` reaches the `.git` under it) and `extglob` (`!(…)` and `@(…)`
 are cut at the parenthesis), PowerShell's own reading of a `..` in a path, and git's `--recurse-submodules`, which
 reaches nested repositories with no removal.
 

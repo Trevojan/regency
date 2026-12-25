@@ -30,8 +30,8 @@ named first, else each path's own (the Regent, 2026-12-10: the ask's line keeps 
 several, and together they cover the act). The ask proposes one part per line, each whole within the limit; once a part
 is recorded, the next ask proposes the paths no grant holds yet. An act that names no path
 (`git reset --hard`, `git rebase`, `git branch -D`) needs `**`. A path inside the repository is matched by its relative
-form with its leading and trailing dots dropped, so `env/**` covers `.env` and a relative glob that opens with a dot
-covers nothing. A glob in a path reads as the folder its literal part leads to, unless it climbs out after the
+form, dots and all: `env/**` does not cover `.env`, and `.env` covers `.env` alone. A glob in a path reads as the
+folder its literal part leads to, unless it climbs out after the
 glob; a symbolic link a wildcard picks before
 the last part is followed, so `rm -rf lin*/x` reads as `x` where `link` leads, and asks when that is outside or in a nested
 repository (N24); `**` is read as under `globstar`. The last part's own links are not followed: `rm` takes the link. A
@@ -51,11 +51,16 @@ resolve from where the reader leaves the shell, against the file system as it st
 repository the line makes is not seen (R6).
 
 **Where a path lands.** A path written inside the repository is in it only where the file system lands it: every
-symbolic link on it followed, the last one too, and every `..` read from where a link leads, except a `..` that climbs
-out of the repository's own text, which is read as written (N3); and short of any repository nested in the work tree, a
-folder below the root that holds its own `.git` (a clone, a submodule) or holds `HEAD`, `objects` and `refs`, which a
-plain folder shaped like a bare repository also does (N9). A path that lands inside is matched as written, not where a
-link inside leads (N4). **`**` stops short of the repository's own `.git`** (the Regent, 2026-11-25): a removal that
+symbolic link on it followed, the last one too, and every `..` read from where a link leads; and short of any repository
+nested in the work tree, a
+folder below the root that holds its own `.git` (a clone, a submodule) or that git reads as a bare one (a `HEAD` naming
+a
+ref or a commit, or one that cannot be read, beside `objects/` and `refs/`), so a plain folder only shaped like one is a
+folder (N9). A path that lands inside is matched as the place it lands, so with `build2` a link to `src`, `build2/**`
+does
+not cover `rm -rf build2/*` and `src/**` does (N4); `rm` and `unlink` on a link inside by its own name, no `/` after it,
+take the link, so there the name is what is matched. **`**` stops short of the repository's own `.git`** (the Regent,
+2026-11-25): a removal that
 names it, names a path on it or in it, or reaches it from the root above (`rm -rf .git`, `rm -f .git/index.lock`,
 `rm -rf .`, `find .` whatever its tests, a glob on the root whose first wildcard part could match `.git`) asks under
 `**` and under every relative glob, `.git/**` included, as one that reaches a nested repository does, and the Judge
@@ -66,21 +71,28 @@ the line sets one. There the first wildcard part is read as bash reads it (below
 dot too, and the rest of the glob is not read: `*`, `[.]git`, `.*`, `.[^.]*`, `.[[:alpha:]]*`, `????`, `*/objects` and
 `*/build` reach it; `build*`, `*.log`, `[!.]*` and `[^.]*` do not. Not read: `nocaseglob`, under which `.G*` reaches the
 `.git`, and `extglob`, whose `!(…)` and `@(…)` the reader cuts at the parenthesis (`rm -rf !(src)` reads as the removal
-of a file named `!`). git clean never removes the `.git`. A git act run inside it is read as run in this repository, a
-submodule's git folder under `.git/modules/` included, though git reads that folder as the submodule's own repository. A
+of a file named `!`). git clean never removes the `.git`. A git act run inside it is read as run in this repository,
+and one in a submodule's git folder under `.git/modules/` as run in the submodule, which is another (N25). A
 path that lands outside reads as the absolute place it lands, so `**` and every relative glob stop short of it, an
 absolute glob may name it, and the Judge proposes that place.
-A path written outside the repository is read as written. A git act is judged where it runs, through its `-C` too: in the
-repository git finds from there, so `**` and every relative glob stop at this repository and a nested one is another.
+A path written outside the repository is read as written, unless a `..` in it climbs from where a link leads: then as
+the
+place it lands (N3). A git act is judged where it runs, through its `-C` too: in the
+repository git finds from there, so `**` and every relative glob stop at this repository and a nested one is another;
+what
+`git submodule foreach` runs, it runs in others, so no grant covers it.
 
 **A recursive removal** (`rm -r`, `find`, `Remove-Item -Recurse`, `rd /s`, `del /s`, `git clean -ff`) that names a folder
-of this repository also acts on every repository nested below it (the Regent, 2026-11-23), found by the names above, so
-a plain folder shaped like a bare repository makes it ask too (N14). `git clean` with one `-f` acts on every bare
+of this repository also acts on every repository nested below it (the Regent, 2026-11-23), each read as above (N14).
+`git clean` with one `-f` acts on every bare
 repository below it, read as git reads one (a `HEAD` naming a ref or a commit, beside `objects/` and `refs/`). Its
 search passes whole a folder whose `.git` is a folder git reads as a
-repository, or a file that points at one (a linked worktree, a submodule); below a stale pointer it goes on (N20). The
-search runs whatever `-d`, `-x`, `-X` or `-n` say, so a single `-f` with no `-d`, with `-X` or with `-n` asks over a
-bare repository git leaves in place (N18: prompts only). Each repository found is a place of its own, which `**` and
+repository, or a file that points at one (a linked worktree, a submodule); below a stale pointer it goes on (N20). A
+`git clean` with
+neither a `-d` nor a path enters no untracked folder, so it reaches none, and one with `-n` or `--dry-run` removes
+nothing
+and asks nothing (N18). Whatever `-x` or `-X` say, the search runs, so `-X` asks over a bare repository git leaves in
+place. Each repository found is a place of its own, which `**` and
 every relative glob stop short of, so the act asks unless an absolute glob names it, the Judge proposes each beside the
 act's own place, and an act that names no path still needs `**` too. A `git clean` is searched from the paths it names,
 each read as a folder: the pattern of `-e` or `--exclude`, glued on or in the next word, is none, so the search starts
