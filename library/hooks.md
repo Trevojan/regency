@@ -310,7 +310,9 @@ message, memory, scratch) are not recorded.
 Parallel async hooks append at once, and on Windows an append is a seek then a write, so two of them
 overwrite each other. Each append and trim takes the file's lock, `hook_wire.holding`: an empty directory
 beside it (`.checkpoints.jsonl.lock`), invisible to git. After 3 s without it the line is written anyway and the
-trim waits (R4.5). The governance files take the same lock around each read and rewrite.
+trim waits (R4.5). `gov-queue.jsonl` and `returns.jsonl` are written the same way
+(`hook_wire.append_lines`); `gov-keys.json` is one value rewritten whole, so without the lock the
+packet is not counted and stderr says so, rather than drop what another writer counted.
 
 ```json
 {"ts": "2026-10-09T20:28:20-03:00", "regency.event": "PostToolUse",

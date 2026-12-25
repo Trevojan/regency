@@ -36,6 +36,8 @@ Pure standard library, Python 3.14+.
 """
 import argparse
 import collections
+import contextlib
+import io
 import json
 import os
 import re
@@ -240,11 +242,7 @@ def record(vdir, decision, agent=None, session=None):
     """Append one routing decision to <virtual>/gov-queue.jsonl, trimmed to the latest KEEP lines."""
     entry = {"ts": wire.now(), "gen_ai.agent.name": agent or "main", "gen_ai.conversation.id": session,
              **{f"gov.{k}": v for k, v in decision.items() if k not in ("problems", "reasons") and v}}
-    p = Path(vdir) / QUEUE
-    with wire.holding(p):  # parallel agent calls record at once (a team pass, the speed modes)
-        lines = p.read_text(encoding="utf-8").splitlines() if p.is_file() else []
-        lines.append(json.dumps(entry, ensure_ascii=False))
-        wire.atomic_write(p, "\n".join(lines[-KEEP:]) + "\n")
+    wire.append_lines(Path(vdir) / QUEUE, [json.dumps(entry, ensure_ascii=False)], KEEP)  # parallel agent calls record at once
     remember(vdir, entry)
     return entry
 
@@ -265,7 +263,10 @@ def read_keys(vdir):
 
 def remember(vdir, entry, count=True):
     """Fold one recorded packet into gov-keys.json; count=False adds the occurrence without counting a packet."""
-    with wire.holding(Path(vdir) / KEYS):
+    with wire.holding(Path(vdir) / KEYS) as held:
+        if not held:  # a rewrite now would drop what the lock's holder is counting
+            print(f"gov.py: {KEYS} is locked; this packet not counted", file=sys.stderr)
+            return
         agg = read_keys(vdir)
         if agg is None:
             print(f"gov.py: {KEYS} is unreadable; left untouched, this packet not counted", file=sys.stderr)
@@ -440,6 +441,7 @@ def cli(argv):
 # ---------- self-test ----------------------------------------------------------------------------
 
 def selftest():
+    global KEEP
     G1 = "gov: order=G1 · mode=self · element=action · from=DV · to=QA · unit=M03.S02.T04\nask: re-run the named test"
     cases = []
 
@@ -568,6 +570,7 @@ def selftest():
                       "note() counts a shape miss as a finding, never as a packet; a bad key is dropped"))
     import threading
     import time
+    keep, KEEP = KEEP, 1  # so every record after the first rewrites the queue
     for target in (QUEUE, KEYS):
         with tempfile.TemporaryDirectory() as tmp:
             record(tmp, route(G1), session="t1")
@@ -589,8 +592,22 @@ def selftest():
                 wire.atomic_write = real
             queue = (Path(tmp) / QUEUE).read_text(encoding="utf-8").splitlines()
             packets = sum(x["packets"] for x in read_keys(tmp)["passes"])
-            cases.append((len(queue) == 3 and packets == 3 and not list(Path(tmp).glob(".*.lock")),
-                          f"a record made while another rewrites {target} survives it ({len(queue)} lines, {packets} packets)"))
+            cases.append((len(queue) == 1 and '"t2"' in queue[0] and packets == 3 and not list(Path(tmp).glob(".*.lock")),
+                          f"a record made while another rewrites {target} survives it ({queue}, {packets} packets)"))
+    with tempfile.TemporaryDirectory() as tmp:  # a lock held past the wait (QA-grant-latest-03 R5)
+        record(tmp, route(G1), session="t1")
+        for name in (QUEUE, KEYS):
+            (Path(tmp) / f".{name}.lock").mkdir()
+        before, wait, wire.LOCK_WAIT = (Path(tmp) / KEYS).read_bytes(), wire.LOCK_WAIT, 0.02
+        try:
+            with contextlib.redirect_stderr(io.StringIO()) as said:
+                record(tmp, route(G1), session="t2")
+        finally:
+            wire.LOCK_WAIT = wait
+        queue = (Path(tmp) / QUEUE).read_text(encoding="utf-8").splitlines()
+        cases.append((len(queue) == 2 and (Path(tmp) / KEYS).read_bytes() == before and "not counted" in said.getvalue(),
+                      "with the lock held past the wait, the queue's line is appended with no trim and the keys are not rewritten"))
+    KEEP = keep
     return wire.check(cases)
 
 

@@ -628,11 +628,7 @@ def record(vdir, rows):
     """Append envelope records to <virtual>/returns.jsonl, trimmed to the latest KEEP lines."""
     if not vdir or not rows:
         return
-    p = Path(vdir) / LOG
-    with wire.holding(p):
-        lines = p.read_text(encoding="utf-8").splitlines() if p.is_file() else []
-        lines += [json.dumps(r, ensure_ascii=False) for r in rows]
-        wire.atomic_write(p, "\n".join(lines[-KEEP:]) + "\n")
+    wire.append_lines(Path(vdir) / LOG, [json.dumps(r, ensure_ascii=False) for r in rows], KEEP)
 
 
 def read_log(vdir):
@@ -758,6 +754,7 @@ def cli(argv):
 # ---------- self-test ---------------------------------------------------------------------------
 
 def selftest():
+    global KEEP
     data = load_shapes()
     st, states = data["stages"], data["terminal_states"]
     cases = [(set(st) >= {"po.frame", "po.accept", "dv.build", "qa.challenge", "qa.verify", "da.shape", "da.verify"},
@@ -883,7 +880,7 @@ def selftest():
                       "the log keeps metadata, never the body"))
         import threading
         import time
-        real, others = wire.atomic_write, []
+        real, others, keep, KEEP = wire.atomic_write, [], KEEP, 1  # so the next record rewrites the log
 
         def between(path, text):  # a parallel hook logs after this one read the file, before it replaces it
             if not others:
@@ -898,8 +895,8 @@ def selftest():
         finally:
             for t in others:
                 t.join()
-            wire.atomic_write = real
-        cases.append((len(read_log(tmp)) == 3 and not list(Path(tmp).glob(".*.lock")),
+            wire.atomic_write, KEEP = real, keep
+        cases.append(([r["gen_ai.conversation.id"] for r in read_log(tmp)] == ["s2"] and not list(Path(tmp).glob(".*.lock")),
                       f"a line logged while another rewrites the log survives it ({len(read_log(tmp))} lines)"))
     return wire.check(cases)
 

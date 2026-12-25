@@ -195,6 +195,19 @@ def holding(path):
                 pass
 
 
+def append_lines(path, lines, keep, slack=0):
+    """Append lines to a log that parallel hooks write, trimmed to its latest keep lines once it is slack past them. Without
+    the lock (holding) the lines are written anyway and the trim waits for a later write: a rewrite there would drop what
+    another hook appended since it read (QA-grant-latest-03 R5)."""
+    with holding(path) as held:
+        with open(path, "a", encoding="utf-8", newline="\n") as f:
+            f.write("".join(line + "\n" for line in lines))
+        if held:
+            whole = Path(path).read_text(encoding="utf-8").splitlines()
+            if len(whole) > keep + slack:  # trim in batches, not on every write
+                atomic_write(path, "\n".join(whole[-keep:]) + "\n")
+
+
 def atomic_write(path, text):
     path = Path(path)
     fd, tmp = tempfile.mkstemp(prefix=".tmp-", dir=str(path.parent))

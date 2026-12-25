@@ -177,17 +177,9 @@ def stage(event):
 
 
 def append(vdir, line, file=JOURNAL, keep=None):
-    """Parallel async hooks append at once; the journal's lock orders them (hook_wire.holding). Without it the line
-    is written anyway and the trim waits for a later write."""
+    """Parallel async hooks append at once; the journal's lock orders them (hook_wire.append_lines)."""
     keep = KEEP if keep is None else keep
-    j = vdir / file
-    with wire.holding(j) as held:
-        with open(j, "a", encoding="utf-8", newline="\n") as f:
-            f.write(json.dumps(line, ensure_ascii=False) + "\n")
-        if held:
-            lines = j.read_text(encoding="utf-8").splitlines()
-            if len(lines) > keep + keep // 4:  # trim in batches, not on every write
-                wire.atomic_write(j, "\n".join(lines[-keep:]) + "\n")
+    wire.append_lines(vdir / file, [json.dumps(line, ensure_ascii=False)], keep, slack=keep // 4)
 
 
 def last(vdir):
