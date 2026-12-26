@@ -42,6 +42,7 @@ Pure standard library, Python 3.14+.
 """
 import fnmatch
 import importlib.util
+import itertools
 import os
 import re
 import shlex
@@ -97,6 +98,7 @@ RUNS_NEXT = guard_push.RUNS_NEXT  # timeout, nice, env, xargs, ...: with their o
 WRAPPERS = {"eval", "command", "builtin", "!", "if", "elif", "then", "else", "while", "until", "do"} | set(RUNS_NEXT)
 # what may stand before a command and leave it the same command
 TEXT_RUNNERS = guard_push.TEXT_RUNNERS  # and what takes one as a text (-c '...')
+RAISES = {"sudo", "doas", "su", "pkexec", "run0"}  # what runs a command as another user, who may read what this one cannot (N16)
 PLACES_NOTHING = {"xargs", "parallel", "entr", "watch", "chroot", "systemd-run"}  # and what gives it words, a time or a folder of its own
 WRITES_ITSELF = {"strace", "ltrace", "flock", "script", "watch", "su", "parallel", "entr", "chroot", "unshare", "busybox", "xvfb-run",
                  "systemd-run", "coproc"}  # and what may write a file or run more than the command its words name
@@ -414,18 +416,19 @@ def in_time(deadline):
 PART_READ = 4096  # the longest glob part read, in characters: past it fnmatch's own reading of it may outrun the deadline
 
 
-def reached(written, here, root, deadline=None, bare=False):
+def reached(written, here, root, deadline=None, bare=False, raised=False):
     """The repositories nested in this one below the folders a recursive removal names (the Regent, 2026-11-23): each a
     place of its own, outside '**' and every relative glob; bare: only the bare ones, as git clean's single -f reaches them
-    (judge.repositories_below). A glob reaches the folders its first wildcard part picks (picker), dot names only when that
-    part opens with a dot. A None is a search, or a glob's reading, that ran out of time."""
+    (judge.repositories_below). A glob reaches the folders its first wildcard part picks (picker), dot names too, as under
+    dotglob, GLOBIGNORE or globstar, which no hook sees set. raised: the removal runs as another user, who may go below a
+    folder this one cannot read (N16). A None is a search, or a glob's reading, that ran out of time, or came to one."""
     out = []
     for a in written:
         p = resolve(a, here)
         if p is None or root is None:
             continue
         try:
-            found = judge.repositories_below(p, root, picker(a, deadline=deadline), deadline, bare)
+            found = judge.repositories_below(p, root, picker(a, dot=True, deadline=deadline), deadline, bare, raised)
         except OutOfTime:
             found = None
         out += [None] if found is None else found
@@ -463,10 +466,10 @@ def linked(written, here, root, deadline=None):
 
 def entries_picked(folder, part, deadline=None):
     """The paths one part of a glob names in a folder: itself when it holds no wildcard; for '**' the folder and every one
-    below it, links among them named and not entered; else the entries its picker picks."""
+    below it, links among them named and not entered; else the entries its picker picks, dot names too (reached)."""
     if not GLOB.search(part):
         return [folder / part]
-    pick, out, todo = picker(part, deadline=deadline), [folder] if part == "**" else [], [folder]
+    pick, out, todo = picker(part, dot=True, deadline=deadline), [folder] if part == "**" else [], [folder]
     while todo:
         at = todo.pop()
         try:
@@ -663,13 +666,14 @@ def foreach_text(args):
     return (rest[1] if len(rest) == 2 else shlex.join(rest[1:])) if rest[:1] == ["foreach"] and rest[1:] else None
 
 
-def act_paths(kind, label, w, here, root=None, deadline=None):
+def act_paths(kind, label, w, here, root=None, deadline=None, raised=False):
     """The paths an act names, for a grant to cover: [] names none (it needs '**'); a None in the list is one no script can
     know, which no grant covers; None = never grantable. A git act is judged where it runs: what it names resolves against
     that folder, and `**` is this repository only when git finds it from there (judge.lands_in): no link out of it, no
-    repository nested in it. A recursive removal also names every repository nested below the folders it names."""
+    repository nested in it. A recursive removal also names every repository nested below the folders it names. raised: it runs as
+    another user, as it does behind a sudo here."""
     if name(w[0]) in ("sudo", "doas"):
-        w = words(w[1:])
+        w, raised = words(w[1:]), True
     cmd, args = name(w[0]), w[1:]
     if kind not in judge.KINDS or cmd in UNGRANTABLE or cmd.startswith("mkfs."):
         return None
@@ -677,12 +681,12 @@ def act_paths(kind, label, w, here, root=None, deadline=None):
         written, deep = operands(args), recursive(cmd, args)
         if cmd in SWITCHED:
             written = [a for a in written if not SWITCH.fullmatch(a)]
-        return ([taken(cmd, a, here) for a in written] + reached(written if deep else [], here, root, deadline)
+        return ([taken(cmd, a, here) for a in written] + reached(written if deep else [], here, root, deadline, raised=raised)
                 + own_git(written, here, root, deep, deadline) + linked(written, here, root, deadline) or [None])
     if cmd == "find":
         written = find_paths(args) or ["."]
         follows = [None] if "-L" in args or "-follow" in args else []  # out through any link below: no script here follows them
-        return ([resolve(a, here) for a in written] + reached(written, here, root, deadline)
+        return ([resolve(a, here) for a in written] + reached(written, here, root, deadline, raised=raised)
                 + own_git(written, here, root, True, deadline) + linked(written, here, root, deadline) + follows)
     if cmd != "git":
         return []
@@ -698,11 +702,179 @@ def act_paths(kind, label, w, here, root=None, deadline=None):
             forced, paths = clean_args(rest)
         paths = [pathspec(a, root) for a in paths]
         if label == "git clean -f" and (paths or gives(rest, "d")):  # with neither, it enters no untracked folder (N18)
-            below = reached(paths or ["."], where, root, deadline, bare=forced < 2)
+            below = reached(paths or ["."], where, root, deadline, bare=forced < 2, raised=raised)
         if paths:
             return [resolve(a, where) for a in paths] + below
     named = [] if root is None or judge.lands_in(where, root) else [where]
     return (named or ([judge.ALL] if below else [])) + below
+
+
+MADE_MAX = 64                                # readings of one act through what the line made; past it, a place no script knows
+
+
+def move_words(args):
+    """An ln's or a mv's words: (its short and long flags, the folder a -t names or None, its operands)."""
+    flags, folder, out, i = set(), None, [], 0
+    while i < len(args):
+        a, i = args[i], i + 1
+        if a == "--":
+            return flags, folder, out + args[i:]
+        long, _, value = a.partition("=")
+        if a.startswith("--"):
+            if len(long) > 3 and "--target-directory".startswith(long) or long == "--suffix":
+                value, i = (value, i) if "=" in a else (args[i] if i < len(args) else "", i + 1)
+                folder = folder if long == "--suffix" else value
+            flags.add(long)
+        elif a[:1] == "-" and len(a) > 1:
+            for j, letter in enumerate(a[1:], 2):
+                if letter in "tS":
+                    value, i = (a[j:], i) if a[j:] else (args[i] if i < len(args) else "", i + 1)
+                    folder = value if letter == "t" else folder
+                    break
+                flags.add(letter)
+        else:
+            out.append(a)
+    return flags, folder, out
+
+
+def made_by(w, here):
+    """What an ln -s or a mv puts in place for the rest of the line (R6): [(the place, where what it holds comes from, or None
+    when no script can know, whether it is a link)]. The file system does not show it yet when the hook reads the line."""
+    cmd = name(w[0])
+    flags, folder, args = move_words(w[1:])
+    if cmd == "ln" and "s" not in flags and not any(len(f) > 3 and "--symbolic".startswith(f) for f in flags):
+        return []
+    if folder is None and len(args) < 2:
+        folder = "."  # ln -s <target>: a link of its name, here
+    sources, last = (args, folder) if folder is not None else (args[:-1], args[-1])
+    place = resolve(last, here)
+    if place is None:
+        return []
+    whole = flags & {"T", "--no-target-directory"} or (cmd == "ln" and flags & {"n", "--no-dereference"} and place.is_symlink())
+    inside = folder is not None or len(sources) > 1 or last[-1:] == "/" or (place.is_dir() and not whole)
+    out = []
+    for source in sources:
+        own = Path(source).name
+        put = place / own if inside and own not in ("", "..") and not GLOB.search(source) else place
+        base = put.parent if cmd == "ln" and not flags & {"r", "--relative"} else here
+        out.append((put, resolve(source, base), cmd == "ln"))
+    return out
+
+
+def landing(path):
+    """A path with the folder it is in settled by the file system and its own name kept."""
+    return Path(os.path.realpath(str(path.parent)), path.name)
+
+
+def past(path, put):
+    """The parts of a path after the place put, when the path goes to it or through it; else None."""
+    put = landing(put)
+    for k in range(2, len(path.parts) + 1):
+        if path.parts[k - 1] == put.name and landing(Path(*path.parts[:k])) == put:
+            return path.parts[k:]
+    return None
+
+
+def through(word, here, made, cmd, above):
+    """One word of an act read through what the line made: the same word written from where that leads, or None when the
+    word does not reach it. A link's own name, given to rm or unlink, is the link. above: the act takes what is below the word too, so what
+    was moved there goes with it."""
+    put, source, link = made
+    p = resolve(word, here)
+    if p is None:
+        return None
+    glob = GLOB.search(word) is not None
+    tail = re.split(r"[\\/]+", word[len(glob_parts(word)[0]):]) if glob else []
+    rest = past(p, put)
+    if rest is None and not above:
+        return None
+    if rest is None:  # not in it: a glob may pick it on the way, and a removal from above takes what was moved below
+        try:
+            below = landing(put).relative_to(os.path.realpath(str(p))).parts
+        except ValueError:
+            return None
+        if "**" in tail:
+            tail = tail[tail.index("**") + 1:]
+        elif all(not GLOB.search(t) and t == b or GLOB.search(t) and picker(t, dot=True)(b)
+                 for t, b in zip(tail, below)):  # noqa: B905 - the shorter of the two decides
+            tail = tail[len(below):]
+        else:
+            return None
+        if link and not any(tail):
+            return None  # it takes the link, not what the link leads to
+        rest = ()
+    elif link and not rest and not glob and word[-1:] != "/" and cmd in ("rm", "unlink"):
+        return None
+    if source is None:
+        return "$"  # a word no script can place
+    return "/".join([source.as_posix(), *rest, *tail]) + ("/" if word[-1:] == "/" and not glob else "")
+
+
+def also_named(kind, label, w, here, root, deadline, raised, made):
+    """The paths an act names through a link or a move made earlier in its line (R6), beside those act_paths reads from the
+    file system as it stands: each reading of its words, and of the folder it runs in, from where what was made leads. A
+    move adds only what lands outside this repository or in one nested in it: what it moved inside is still inside."""
+    w = words(w[1:]) if name(w[0]) in ("sudo", "doas") else w
+    readings, out = [(tuple(w), here, False)], []
+    for one in reversed(made):
+        for run, at, _ in list(readings):
+            inner = past(at, one[0]) if at is not None else None
+            there = at if inner is None else one[1].joinpath(*inner) if one[1] is not None else None
+            cmd, clean = name(run[0]), run.index("clean") if name(run[0]) == "git" and "clean" in run else len(run)
+            new = [through(a, at, one, cmd, cmd != "git" or i > clean) if a[:1] != "-" else None for i, a in enumerate(run[1:], 1)]
+            if clean < len(run) and not one[2] and not clean_args(run[clean + 1:])[1]:
+                new.append(through(".", at, one, "git", True))  # it names no folder: it cleans the one it runs in
+            if inner is None and not any(new):
+                continue
+            read = (run[0], *(n or a for n, a in itertools.zip_longest(new, run[1:]) if n or a))
+            if len(readings) >= MADE_MAX:
+                return [None]
+            readings.append((read, there, one[2]))
+    for run, at, link in readings[1:]:
+        paths = [None] if at is None else act_paths(kind, label, list(run), at, root, deadline, raised) or []
+        out += [p for p in paths if link or p is None or p != judge.ALL and judge.is_absolute_path(judge.relative(p, root))]
+    return list(dict.fromkeys(out))
+
+
+TOLD = {"echo", "printf"}  # what a $( ) prints into one of these, or into a FOO=, names no path of another command
+STEERS = re.compile(r"\s*(?:printf\s+-|(?:export\s+)?(?:HOME|PATH|IFS|GLOBIGNORE|SHELLOPTS|BASHOPTS)=)")  # but these move what is read
+INERT = re.compile(r"""'[^']*'|"(?:[^"`\\$]|\\.|\$(?!\())*"|\\[^\n]|\$(?![('"])|[^\s;&|<>()`"'\\$#{}]""", re.S)
+FLAT = r"""\$\((?:[^()`"'\\$]|'[^']*'|\$(?!\())*\)"""  # a $( ) that holds no other and no double quote
+TELLING = re.compile(FLAT + r"""|"(?:[^"`\\$]|\\.|\$(?!\()|""" + FLAT + ')*"', re.S)
+
+
+def told_only(text):
+    """Whether every $( ) of a line stands where what it prints places nothing (R4): a word of an echo or a printf, or
+    the value of an assignment that stands alone, after an export or not. Read from the line's start in one pass; what this reader does
+    not know (a backtick, a group, a redirect, a comment, a nested $( )) ends it with a no, so the line's acts ask."""
+    i, start, told = 0, 0, False
+    while i <= len(text):
+        if i == len(text) or text[i] in ";&|\n":
+            command = text[start:i]
+            if told and (STEERS.match(command) or command.split()[0] not in TOLD and not alone(command)):
+                return False
+            i, told = i + 1, False
+            start = i
+            continue
+        found = re.compile(r"[^\S\n]+").match(text, i) or INERT.match(text, i)
+        if not found:
+            found, told = TELLING.match(text, i), True
+            if not found:
+                return False
+        i = found.end()
+    return True
+
+
+def alone(command):
+    """Whether a command is one assignment and nothing after it: FOO=$(...), its value one word."""
+    m = re.match(r"\s*(?:export\s+)?[A-Za-z_]\w*=", command)
+    i = m.end() if m else 0
+    while m and i < len(command) and not command[i].isspace():
+        found = INERT.match(command, i) or TELLING.match(command, i)
+        if not found:
+            return False
+        i = found.end()
+    return bool(m) and not command[i:].strip()
 
 
 CD_GOES_ON = re.compile(r";|\|\||\n|(?<!&)&(?!&)")  # what runs the next command though a cd failed: anything but &&
@@ -728,29 +900,33 @@ def after_cd(w, text, here, physical):
     return None if there is None or cd_unsure(text, target, there) else there
 
 
-def acts(command, cwd, depth=0, root=None, deadline=None, physical=False, makes=True, line=None):
+def acts(command, cwd, depth=0, root=None, deadline=None, physical=False, makes=True, line=None, made=None,
+         raised=False):
     """Every finding with the paths it names: [(kind, label, paths)], nested shells included. A 'cd' moves where the later
     segments of the chain resolve their paths, as bash moves (moved): logically, until the line turns physical mode on
     (shell_mode), and a line this reader cannot place leaves a None for no grant to cover. makes: read a make as
     make_acts does (False: a line make itself ran under -n, whose own output follows; or findings(), which runs nothing).
-    line: the whole line a nested shell's text came from, which a make reads for what could change its Makefile first."""
-    out, here = [], Path(cwd) if cwd else None
+    line: the whole line a nested shell's text came from, which a make reads for what could change its Makefile first. made:
+    the links and moves the line has made so far (made_by), nested shells' among them; raised: the text runs under a sudo."""
+    out, here, made = [], Path(cwd) if cwd else None, [] if made is None else made
     root = root or here
     text = re.sub(r"\\\r?\n", " ", guard_push.data_only(command))
     line = text if line is None else line
     segs = guard_push.segments(text)
+    unplaced = SUBSTITUTION.search(text) and not told_only(text)
     inherits = "SHELLOPTS" in line and "physical" in line  # a shell the line starts takes the mode from it (N17)
     for at, seg in enumerate(segs):
         w = words(seg)
         shell = bool(w) and name(w[0]) in ("bash", "sh")
         started = shell and (inherits or shell_mode(w[1:], False, started=True))
+        lifted = raised or any(name(t) in RAISES for t in seg)
         for t in guard_push.fed_texts(segs, at) if depth < 3 else []:  # echo 'rm -rf x' | bash (N21)
-            out += acts(t, here, depth + 1, root, deadline, started, makes, line)
+            out += acts(t, here, depth + 1, root, deadline, started, makes, line, made, lifted)
         if depth < 3 and w and any(name(t) == "eval" for t in seg[:len(seg) - len(w)]):
             joined = " ".join(w)  # eval joins its words and runs them as a line: an operator it quoted separates (N23)
             for t in dict.fromkeys((joined, guard_push.unescaped(joined))):
                 if len(guard_push.segments(t)) > 1:  # with no operator in it, the words below are that line
-                    out += acts(t, here, depth + 1, root, deadline, physical, makes, line)
+                    out += acts(t, here, depth + 1, root, deadline, physical, makes, line, made, raised)
             for inner in guard_push.segments(joined):  # and it runs in this shell: a set in it stays set (N17), a cd too
                 physical = line_mode(inner, physical, text) if name(inner[0]) in ("set", "shopt") else physical
                 run = words(inner)
@@ -758,7 +934,7 @@ def acts(command, cwd, depth=0, root=None, deadline=None, physical=False, makes=
                     here = after_cd(run, f"{text}\n{joined}", here, physical)
         if depth < 3 and any(name(t) in TEXT_RUNNERS for t in seg[:1] + w[:1] + seg[:len(seg) - len(w)]):
             for t in shell_texts(seg):  # `bash -c make`: one word is a command too (D7), after a '--' too (N3)
-                out += acts(t, here, depth + 1, root, deadline, started, makes, line)
+                out += acts(t, here, depth + 1, root, deadline, started, makes, line, made, lifted)
         physical = physical or (started and "<<" in text)  # the heredoc it is fed is read below, line by line
         if w and name(w[0]) in ("set", "shopt"):
             physical = line_mode(w, physical, text)
@@ -768,10 +944,12 @@ def acts(command, cwd, depth=0, root=None, deadline=None, physical=False, makes=
             continue
         each = foreach_text(w[1:]) if depth < 3 and w and name(w[0]) == "git" else None
         if each:  # in every submodule: a repository of its own, which no grant of this one covers
-            out += acts(each, None, depth + 1, root, deadline, False, makes, line)
+            out += acts(each, None, depth + 1, root, deadline, False, makes, line, made, raised)
         before = seg[:len(seg) - len(w)]
-        blind = SUBSTITUTION.search(text) or any(name(t) in PLACES_NOTHING or t.split("=")[0] in ("-C", "--chdir") for t in before)
+        blind = unplaced or any(name(t) in PLACES_NOTHING or t.split("=")[0] in ("-C", "--chdir") for t in before)
         run = words(w[1:]) if w and name(w[0]) in ("sudo", "doas") else w
+        if run and name(run[0]) in ("ln", "mv"):
+            made += made_by(run, here)
         if makes and run and name(run[0]) == "find":  # once per file found (D7): consent, whatever its words (N2)
             out += [("consent", f"{' '.join(c)[:60]} under find -exec: it runs once per file found, with what no script "
                                 "can know, so no Makefile can be checked (skills/station/SKILL.md, Make)", None)
@@ -784,7 +962,9 @@ def acts(command, cwd, depth=0, root=None, deadline=None, physical=False, makes=
             continue
         f = classify_words(w)
         if f:
-            paths = act_paths(f[0], f[1], w, here, root, deadline)
+            paths = act_paths(f[0], f[1], w, here, root, deadline, raised)
+            more = also_named(f[0], f[1], w, here, root, deadline, raised, made) if made and paths is not None and root else []
+            paths = (paths or [judge.ALL]) + more if more else paths
             out.append((f[0], f[1], [None] if blind and paths is not None else paths))
     if GIT_MOVED.search(text):
         out = [(k, lbl, [None] if lbl.startswith("git ") and ps is not None else ps) for k, lbl, ps in out]
@@ -1986,6 +2166,7 @@ def selftest():
         cases += make_cases(tmp, ev, verdict, reason)
         cases += reach_cases(tmp, ev, verdict)
         cases += place_cases(tmp, ev, verdict, reason)
+        cases += made_cases(tmp, ev, verdict, reason)
         cases += runner_cases(tmp, ev, verdict)
         cases += segments_comments_cases(tmp, ev, verdict, reason)
         return wire.check(cases)
@@ -3009,6 +3190,74 @@ def place_cases(tmp, ev, verdict, reason):
     reads(("rm build2",), "ask", "N4 and not a link that leads to it", "pi")
     reads(("rm out", "rm -rf out"), "ask", "a link that leads out still asks by its own name (judge.md section 2, 'the last one too')", "pa")
     reads(("rm -rf src", "git reset --hard"), "allow", "a session opened through a link finds the grant given to the folder", "pa", top / "alias")
+    return cases
+
+
+def made_cases(tmp, ev, verdict, reason):
+    """What the line itself makes before an act (R6), a dot folder a wildcard picks under dotglob, a folder a sudo reads and
+    this user does not (N16), and a $( ) that places nothing (R4). far is a folder outside; clone a repository beside."""
+    top = Path(tmp) / "made"
+    w, far, clone = wire.build_fixture(top / "work"), top / "far", wire.build_fixture(top / "clone")
+    for folder in (far / "f", w / "d" / "in", w / "e", w / "dots" / ".cache" / "clone" / ".git", w / "locked" / "in", clone / ".git",
+                   w / ".git"):
+        folder.mkdir(parents=True, exist_ok=True)
+    cases = []
+
+    def reads(cmds, want, label, sid="ma"):
+        for cmd in cmds:
+            got = verdict(respond(ev("PreToolUse", cmd, sid=sid, cwd=w)))
+            cases.append((got == want, f"{label} -> {want}: {cmd!r}"))
+
+    for how in ("delete", "discard"):
+        judge.record(ev("x", "", sid="ma"), w, f"{how} ** -- this repository", "Regent: message")
+    judge.record(ev("x", "", sid="mb"), w, "delete b/** -- one folder", "Regent: message")
+    reads(("ln -s ../far l && rm -rf l/*", "ln -s ../far l; rm -rf l/f", "ln -s ../far l && rm -rf l/", "ln -s ../far && rm -rf far/f",
+           "ln -sfn ../far l && find l/ -delete", "ln -s ../../far d/ && rm -rf d/far/f", "ln -st d ../../far && rm -rf d/far/f",
+           "ln -s ../../far d/l && rm -rf d/*/f", "ln -s ../../far d/l && rm -rf d/**/f", "ln -s ../../../far d/in/l && rm -rf d/**/f", "ln -s ../far l && cd l && rm -rf f",
+           "ln -s ../far a && ln -s a b && rm -rf b/f", "ln -s ../far l && rm -rf l/../clone", "ln --symb ../far l && rm -rf l/f",
+           "ln -s ../clone l && git -C l reset --hard", "ln -s ../clone l && cd l && git reset --hard", "ln -s \"$X\" l && rm -rf l/f",
+           "bash -c 'ln -s ../far l'; rm -rf l/f", "eval 'ln -s ../far l' && rm -rf l/f", "sudo ln -s ../far l && rm -rf l/f",
+           "ln -sr d/../../far d/l && rm -rf d/l/f"), "ask", "R6 an act through a link the line made lands where it leads")
+    reads(("ln -s ../far l && rm l", "ln -s ../far l && rm -rf l", "ln -s ../far l && rm -rf e", "ln -s d l && rm -rf l/in", "ln -s ../e d/l && rm -rf d/l/f",
+           "ln ../far/f l && rm l", "ln -s ../../far d/l && rm -rf d", "ln -s ../../far d/l && rm -rf d/*", "rm -rf l/f && ln -s ../far l",
+           "ln -s ../far l && git reset --hard"), "allow", "R6 and one that takes the link, or passes it by, stays covered")
+    reads(("mv ../far m && rm -rf m", "mv ../clone d && rm -rf d", "mv ../clone d && rm -rf d/*", "mv -t d ../clone && rm -rf d/clone",
+           "mv ../clone m && cd m && git reset --hard", "mv \"$X\" m && rm -rf m"),
+          "ask", "R6 what a move brought in from outside goes with a removal")
+    reads(("mv d m && rm -rf m", "mv ../far m && rm -rf e", "mv ../far m && git reset --hard", "mv ../far m && git -C . reset --hard",
+           "mv ../far d && git clean -fd e"), "allow", "R6 and what it moved inside, or did not touch, stays covered")
+    reads(("ln -s d b && rm -rf b/in",), "ask", "R6 a glob covers what it names, not where a link made on the line leads", "mb")
+    reads(("mv d b && rm -rf b",), "allow", "R6 and a move inside is what the glob names", "mb")
+    bare = wire.build_fixture(top / "bare")  # nothing nested, so what is moved in is all a git clean -ff reaches
+    judge.record(ev("x", "", sid="md"), bare, "delete ** -- this repository", "Regent: message")
+    judge.record(ev("x", "", sid="mc"), bare, f"delete {clone.resolve().as_posix()}/** -- the clone alone", "Regent: message")
+    for cmd, sid, want in (("git clean -ffdx", "md", "allow"), ("mv ../clone d && git clean -ffdx", "md", "ask"),
+                           ("mv ../clone d && git clean -ffdx", "mc", "ask"), ("mv ../clone d && git clean -ffd src", "md", "allow")):
+        got = verdict(respond(ev("PreToolUse", cmd, sid=sid, cwd=bare)))
+        cases.append((got == want, f"R6 a git clean over what was moved in needs '**' and the place it came from -> {want}: {cmd!r} ({sid})"))
+    reads(("rm -rf dots/*", "rm -rf */.cache"), "ask", "a dot folder the shell may pick under dotglob, and the clone in it")
+    reads(("rm -rf dots/[!.]*", "rm -rf d/*"), "allow", "and a glob that leaves it out, or a folder with none, stays covered")
+    reads(('echo "$(date)" && rm -rf e', "rm -rf e && echo done $(date +%s)", "NOW=$(date) && rm -rf e; echo \"at $NOW\"",
+           "export NOW=$(date); rm -rf e", "echo $(rm -rf e)", "printf '%s\\n' \"$(git rev-parse 'HEAD')\"; git reset --hard"),
+          "allow", "R4 a $( ) in an echo or an assignment places nothing")
+    reads(("rm -rf e $(cat list)", "echo $(date) && rm -rf $(cat list)", "X=$(cat list) rm -rf e", "X=$(cat list); rm -rf $X",
+           "eval \"$(cat x)\" && rm -rf e", "cd $(cat x) && rm -rf e", "HOME=$(cat x); rm -rf e", "echo `cat x` && rm -rf e",
+           "echo '$(' $(cat x) | sh -c \"rm -rf $(cat x)\"", "$(cat x) -rf e; rm -rf e", "echo \"; echo \" && rm -rf \"$(cat x)\"",
+           "echo $(rm -rf ../far)", "printf -v HOME $(cat x); rm -rf e"), "ask", "R4 and one that may name a path, or move the shell, still asks")
+    walk = os.scandir
+
+    def shut(folder):
+        if Path(folder).name == "locked":
+            raise PermissionError(13, "Permission denied", str(folder))
+        return walk(folder)
+
+    os.scandir = shut
+    try:
+        reads(("sudo rm -rf locked", "sudo bash -c 'rm -rf locked'", "echo 'rm -rf locked' | sudo sh", "su -c 'rm -rf locked'"), "ask",
+              "N16 a removal under another user may go below a folder this one cannot read")
+        reads(("rm -rf locked", "sudo rm -rf e"), "allow", "N16 and one as this user cannot, and one with none below stays covered")
+    finally:
+        os.scandir = walk
     return cases
 
 

@@ -220,12 +220,13 @@ def repository_meets(folder, names):
     return "found" if GIT in names or (set(BARE) <= names and git_reads(folder)) else None
 
 
-def repositories_below(path, repo, pick=None, deadline=None, bare=False):
+def repositories_below(path, repo, pick=None, deadline=None, bare=False, raised=False):
     """The repositories nested in the work tree below a folder of this repository, which a recursive act reaches (the
     Regent, 2026-11-23): every folder under where the path lands, links not followed, no .git entered, each repository
     met ending the search there. bare: only the bare ones, as git clean's single -f reaches them (bare_meets). pick: which
     children of that folder the act names (a glob's first part). [] for a path that lands outside this repository or in
-    its own .git; None when the deadline passes first."""
+    its own .git; None when the deadline passes first, or, raised (the act runs as another user, under sudo), at a folder
+    this user cannot read and that one may (QA-grant-latest-05 N16)."""
     if not lands_in(path, repo):
         return []
     real, top = Path(os.path.realpath(str(path))), Path(os.path.realpath(str(repo)))
@@ -240,7 +241,9 @@ def repositories_below(path, repo, pick=None, deadline=None, bare=False):
         try:
             with os.scandir(folder) as listing:
                 entries = list(listing)
-        except OSError:
+        except OSError as e:
+            if raised and isinstance(e, PermissionError):
+                return None
             continue  # what this user cannot read, an act it runs cannot go below either
         met = folder != real and meets(folder, {e.name for e in entries})
         if met:
