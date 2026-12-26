@@ -104,7 +104,7 @@ Notes that argue the change's correctness are returned to DV, mechanically.
 | **Withheld** | DV's reasoning in any form — commit bodies, PR descriptions, session transcripts, the orchestrator's summary |
 | **Returns — challenge** | ambiguities, each with the nearest checkable version; or "verifiable" |
 | **Returns — verify** | risk opinion (open defects by severity, coverage gaps, what was **not** covered) and version verdict |
-| **Accepted only if** | the opinion names what was not covered; "approved" without residual risk is returned |
+| **Accepted only if** | the opinion names what was not covered; "approved" without residual risk is returned; and the tree QA hands back is the one the gate passed (`station.py tree`) |
 
 ### DA
 

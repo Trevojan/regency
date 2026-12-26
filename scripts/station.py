@@ -16,6 +16,11 @@ Commands
                                   gate target, runs, one verdict per check, failures carry their evidence;
                                   exit 1 red, 2 cannot run, 3 refused (untrusted, unratified or STALE, or a
                                   Make --task other than gate)
+  tree     [--log FILE | --against PRINT]
+                                  the working tree's print (HEAD and the tree git would commit, untracked files
+                                  included, ignored ones not); with a gate log, or a print, what changed since:
+                                  exit 0 the same, 1 changed, 2 cannot tell. Run it when QA returns, before
+                                  anything QA returned is stored
   scaffold [--write]              propose a mise.toml from the repository's stack; --write only when
                                   no mise config exists (never overwrites)
   scaffold-makefile [--write]     the same for a Makefile: one target per test command, gate depending on them;
@@ -817,6 +822,79 @@ def cmd_gate(repo, task, log, timeout, runner=None):
     return gate_mise(repo, task, log, timeout)
 
 
+TREE_LINE, NO_TREE = "tree after the checks: ", "none (git could not read this work tree)"
+PRINT = re.compile(r"([0-9a-f]{40,64}|unborn):([0-9a-f]{40,64})")
+
+
+def git_out(repo, *args, env=None):
+    """git's output in the repository, or None when it fails or is not there."""
+    try:
+        r = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", env=env, stdin=subprocess.DEVNULL, timeout=120)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return r.stdout.strip() if r.returncode == 0 else None
+
+
+def tree_print(repo):
+    """<HEAD>:<tree>, the tree being what git would commit of the work tree as it stands: every tracked file and every
+    untracked one git does not ignore. Read through a copy of the index, so the index, the refs and the files stay as they
+    are; the file contents go to git's store as objects no ref names, which its own gc drops, so a later print can say
+    what changed. None when git cannot read it."""
+    top = git_out(repo, "rev-parse", "--show-toplevel")
+    index = git_out(repo, "rev-parse", "--absolute-git-dir")
+    if not top or not index:
+        return None
+    with tempfile.TemporaryDirectory() as tmp:
+        copy = Path(tmp) / "index"
+        if (Path(index) / "index").is_file():
+            shutil.copy2(Path(index) / "index", copy)  # its times spare git reading every file again
+        env = dict(os.environ, GIT_INDEX_FILE=str(copy))
+        if git_out(top, "-c", "advice.addEmbeddedRepo=false", "add", "-A", env=env) is None:
+            return None
+        tree = git_out(top, "write-tree", env=env)
+    return f"{git_out(top, 'rev-parse', '-q', '--verify', 'HEAD') or 'unborn'}:{tree}" if tree else None
+
+
+def cmd_tree(repo, log=None, against=None):
+    """The work tree's print, or what changed since the gate's (QA has a shell and no edit tools: its contract, and not a
+    lock, keeps it from writing, so the tree it hands back is compared with the one the gate passed)."""
+    now = tree_print(repo)
+    if now is None:
+        print("tree: git could not read this work tree: compare it by hand and declare it manual")
+        return 2
+    if log is None and against is None:
+        print(f"tree: {now}")
+        return 0
+    if log is not None:
+        try:
+            text = Path(log).read_text(encoding="utf-8")
+        except OSError as e:
+            print(f"tree: {log} does not read ({e})")
+            return 2
+        against = next((line[len(TREE_LINE):] for line in reversed(text.splitlines()) if line.startswith(TREE_LINE)), "")
+    then = PRINT.fullmatch(against.strip())
+    if not then:
+        print("tree: no print of the tree to compare with: compare it by hand and declare it manual")
+        return 2
+    head, tree = now.split(":")
+    rows = git_out(repo, "diff-tree", "-r", "--no-renames", "--name-status", "-z", then.group(2), tree)
+    if rows is None:
+        print(f"tree: git no longer holds the tree {then.group(2)[:12]}: compare it by hand and declare it manual")
+        return 2
+    top, cells = Path(git_out(repo, "rev-parse", "--show-toplevel")).resolve(), rows.split("\0")
+    own = Path(log).resolve() if log is not None else None  # the log itself is written after the print it holds
+    changed = [f"{how}  {name}" for how, name in zip(cells[::2], cells[1::2], strict=False) if top / name != own]
+    if head != then.group(1):
+        changed.insert(0, f"HEAD  {then.group(1)[:12]} -> {head[:12]}")
+    if not changed:
+        print("tree: the same as after the gate")
+        return 0
+    print(f"tree: {len(changed)} change(s) since the gate, by whatever ran after it:")
+    print("\n".join(f"      | {line}" for line in changed))
+    return 1
+
+
 def gate_make(repo, task, log, timeout):
     """The mechanical gate through a ratified Makefile: one `make -f <file> <prerequisite>` per check."""
     make = make_cmd()
@@ -872,7 +950,7 @@ def gate_make(repo, task, log, timeout):
             lines.append(f"FAIL  gate.{label}  exit {code} · {secs:.1f}s")
             lines.extend(f"      | {l}" for l in [x for x in (out + "\n" + err).splitlines() if x.strip()][-TAIL:])
     v = "refused" if refused else "red" if failed else "green"
-    lines.append("")
+    lines += ["", f"{TREE_LINE}{tree_print(repo) or NO_TREE}"]
     lines.append(f"gate: {v} ({sum(1 for l in lines if l.startswith('PASS'))}/{len(plan)} pass)"
                  + (" -> return this log to DV; QA and the human are not consumed" if failed or refused else ""))
     text = "\n".join(lines)
@@ -923,7 +1001,7 @@ def gate_mise(repo, task, log, timeout):
             lines.append(f"FAIL  gate.{label}  exit {code} · {secs:.1f}s")
             lines.extend(f"      | {l}" for l in tail)
     v = "red" if failed else "green"
-    lines.append("")
+    lines += ["", f"{TREE_LINE}{tree_print(repo) or NO_TREE}"]
     lines.append(f"gate: {v} ({len(plan) - failed}/{len(plan)} pass)"
                  + (" -> return this log to DV; QA and the human are not consumed" if failed else ""))
     text = "\n".join(lines)
@@ -1505,7 +1583,7 @@ def make_cases(tmp):
                   "AC8 mise gate task and ratified Makefile: gate runs mise; --runner make runs Make"))
     (g / "mise.toml").unlink()
     cases.append(("GNU make" in captured(cmd_gate, g, GATE_TASK, None, 30)[1], "no mise gate task: gate runs Make"))
-    return cases + push_check_cases(tmp) + scaffold_cases(tmp)
+    return cases + push_check_cases(tmp) + tree_cases(tmp) + scaffold_cases(tmp)
 
 
 def push_check_cases(tmp):
@@ -1538,6 +1616,53 @@ def push_check_cases(tmp):
     return cases
 
 
+def tree_cases(tmp):
+    """qa-shell: what a QA's shell left behind, against the tree the gate passed, on a real repository."""
+    repo = tmp / "treed"
+    (repo / "src").mkdir(parents=True)
+
+    def git(*args):
+        return subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", *args],
+                              check=True, capture_output=True, text=True).stdout
+
+    cases = [(captured(cmd_tree, tmp / "nowhere")[0] == 2, "tree: outside a repository, exit 2")]
+    subprocess.run(["git", "init", "-q", str(repo)], check=True, capture_output=True)
+    (repo / "src" / "a.txt").write_text("a\n", encoding="utf-8")
+    (repo / "src" / "ação b.txt").write_text("b\n", encoding="utf-8")
+    (repo / ".gitignore").write_text("out/\n", encoding="utf-8")
+    cases.append((captured(cmd_tree, repo)[1].startswith("tree: unborn:"), "tree: a repository with no commit has a print"))
+    git("add", "-A")
+    git("commit", "-qm", "one")
+    (repo / "src" / "a.txt").write_text("a, as DV left it\n", encoding="utf-8")  # the increment, not committed
+    (repo / "new.txt").write_text("new\n", encoding="utf-8")
+    log, before = repo / "GT-01.log", git("status", "--porcelain")
+    log.write_text(f"gate log\n\n{TREE_LINE}{tree_print(repo)}\ngate: green (1/1 pass)\n", encoding="utf-8")
+    cases.append((git("status", "--porcelain") == before + "?? GT-01.log\n"
+                  or sorted(git("status", "--porcelain").splitlines()) == sorted([*before.splitlines(), "?? GT-01.log"]),
+                  "tree: taking a print leaves the index and the files as they were"))
+    (repo / "out").mkdir()
+    (repo / "out" / "built").write_text("x", encoding="utf-8")
+    cases.append((captured(cmd_tree, repo, str(log))[0] == 0, "tree: nothing changed but an ignored file and the log itself, exit 0"))
+    (repo / "src" / "ação b.txt").write_text("QA wrote here\n", encoding="utf-8")
+    (repo / "new.txt").unlink()
+    (repo / "probe.txt").write_text("left behind\n", encoding="utf-8")
+    code, text = captured(cmd_tree, repo, str(log))
+    cases.append((code == 1 and all(row in text for row in ("M  src/ação b.txt", "D  new.txt", "A  probe.txt")) and "a.txt" not in text
+                  and "GT-01.log" not in text and "HEAD" not in text, f"tree: an edit, a removal and a new file are named, DV's own change is not ({text!r})"))
+    (repo / "src" / "ação b.txt").write_text("b\n", encoding="utf-8")
+    (repo / "new.txt").write_text("new\n", encoding="utf-8")
+    (repo / "probe.txt").unlink()
+    cases.append((captured(cmd_tree, repo, str(log))[0] == 0, "tree: put back, it is the same again"))
+    git("commit", "-qam", "two")
+    code, text = captured(cmd_tree, repo, str(log))
+    cases.append((code == 1 and "HEAD" in text, "tree: a commit made after the gate is named"))
+    cases.append((captured(cmd_tree, repo, None, tree_print(repo))[0] == 0, "tree: --against a print, for a gate run by hand"))
+    gone = f"{'0' * 40}:{'1' * 40}"
+    cases.append((captured(cmd_tree, repo, None, gone)[0] == 2 and captured(cmd_tree, repo, None, "x")[0] == 2
+                  and captured(cmd_tree, repo, str(repo / "none.log"))[0] == 2, "tree: a print git does not hold, no print, no log: exit 2, never 'the same'"))
+    return cases
+
+
 def scaffold_cases(tmp):
     """AC 9: scaffold-makefile prints, writes only when no Makefile exists, never overwrites."""
     s = tmp / "scaffold"
@@ -1567,14 +1692,14 @@ def main(argv):
     if "--selftest" in argv:
         return selftest()
     if not argv or argv[0] in ("-h", "--help") or argv[0] not in ("check", "gate", "scaffold", "line", "ratify",
-                                                                  "scaffold-makefile"):
+                                                                  "scaffold-makefile", "tree"):
         print(__doc__)
         return 0 if argv and argv[0] in ("-h", "--help") else 2
     cmd, rest = argv[0], argv[1:]
     opts, flags, i = {}, set(), 0
     while i < len(rest):
         a = rest[i]
-        if a in ("--repo", "--unit", "--task", "--log", "--timeout", "--runner") and i + 1 < len(rest):
+        if a in ("--repo", "--unit", "--task", "--log", "--timeout", "--runner", "--against") and i + 1 < len(rest):
             opts[a[2:]] = rest[i + 1]
             i += 2
         else:
@@ -1586,6 +1711,8 @@ def main(argv):
     if cmd == "gate":
         return cmd_gate(repo, opts.get("task", GATE_TASK), opts.get("log"), int(opts.get("timeout", "1800")),
                         opts.get("runner"))
+    if cmd == "tree":
+        return cmd_tree(repo, opts.get("log"), opts.get("against"))
     if cmd == "scaffold":
         return cmd_scaffold(repo, "--write" in flags)
     if cmd == "ratify":

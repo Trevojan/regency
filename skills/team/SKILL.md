@@ -189,6 +189,13 @@ suba envelope in the message). A finding is a `RETURN` to that role; the content
 the next role in the cycle. Envelopes are never forwarded: the next role's packet is built from
 artefacts, row by row (`library/team/references/packets.md` §2).
 
+**QA hands back the tree it was given.** QA has a shell and no edit tools: its contract, not a lock, keeps it from
+writing. When a Verify returns, before anything else is written, run `python scripts/station.py tree --log <gate log>`
+(`--against <print>` after a gate run by hand). Exit 1 names what changed since the gate: the green verdict and the
+opinion no longer describe this tree, so list the changes in the packet beside item 2 and rerun the gate on the tree the
+gate had passed, or on this one if the Regent keeps them; never revert them unasked. Exit 2: compare by hand, declared
+`manual`.
+
 **Role agents.** Dispatch each stage to the registered role agent: Agent tool `subagent_type` `po`, `dv`, `qa` or `da` (installed into `~/.claude/agents/` by `python scripts/install-agents.py`; check with `--check`). They carry the role's tool limits: QA has no edit tools and returns its artefacts verbatim in its final message (store them byte for byte, never reworded); the PO has no shell; none can ask the user questions, so a missing decision comes back as terminal state `BLOCKED` or `UNRESOLVED`. If a role agent is not installed, say so in the declaration's `defects`, fall back to `general-purpose` with the same packet, and mark `tool limits: not enforced`.
 
 **Single-context mode.** Default to `declare-only`. If the user asks to run anyway, the roles

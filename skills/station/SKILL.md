@@ -26,6 +26,7 @@ Two layers, one script, `scripts/station.py`:
 ```bash
 python <regency-root>/scripts/station.py check --unit M03.S02.T04   # the station gate; read-only
 python <regency-root>/scripts/station.py gate [--task gate] [--runner mise|make] [--log FILE]
+python <regency-root>/scripts/station.py tree --log <gate log>   # what changed in the work tree since that gate
 python <regency-root>/scripts/station.py scaffold            # print a proposed mise.toml
 python <regency-root>/scripts/station.py scaffold --write    # write it, only when no mise config exists
 python <regency-root>/scripts/station.py scaffold-makefile [--write]   # the same for a Makefile
@@ -74,7 +75,11 @@ Read it from the Pass Declaration (team check 4, stages 2–3); do not restate i
    <new file>` instead of the checks by hand. Every dependency of the gate task (or prerequisite of the `gate`
    target) is one check with its own verdict; a red gate returns the log to DV and consumes neither QA nor the
    human. Without either, the parts run by hand and are declared `manual`, as before.
-3. **The review packet, item 2 (the gate result):** the gate log. Its header records the mise version and
+3. **When QA returns, before its artefacts are stored:** run `station.py tree --log <gate log>`. The gate's log ends with
+   a print of the work tree as its checks left it; the command names every file, and a moved `HEAD`, that changed since.
+   Exit 1 is a finding for the packet, never repaired in silence. After a gate run by hand, take the print with
+   `station.py tree` and compare with `--against <print>`. Files git ignores are not compared.
+4. **The review packet, item 2 (the gate result):** the gate log. Its header records the mise version and
    the toolchain, or GNU make's version and the Makefile's fingerprint, so QA's evidence names what it ran on.
 
 ## Rules
