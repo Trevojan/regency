@@ -45,6 +45,7 @@ Pure standard library, Python 3.14+.
 """
 import contextlib
 import hashlib
+import importlib.util
 import io
 import json
 import os
@@ -614,6 +615,34 @@ def cmd_ratify(repo, yes):
 
 # ---------- check: the station gate (read-only) -----------------------------------------------
 
+def push_check(repo, env=None):
+    """The check git runs before a push of main (library/hooks.md section 2, hook-refs.py), as one station item: in force in
+    this shell, written but not yet in it, or kept out and why. It writes nothing: a session's start does."""
+    env, item = os.environ if env is None else env, "push-check"
+    if not (HERE / "hook-refs.py").is_file():
+        return "SKIP", item, "scripts/hook-refs.py not beside station.py"
+    spec = importlib.util.spec_from_file_location("hook_refs", HERE / "hook-refs.py")
+    refs = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(refs)
+    named = [env.get(refs.ENV_VALUE, ""), env.get(refs.ENV_VALUE_1, ""), env.get(refs.ENV_BESIDE, "")]
+    file = next((m.group(1) for m in (re.search(rf"((?:[A-Za-z]:)?/[^'\"]*?/{re.escape(refs.FOLDER)})", v) for v in named) if m), None)
+    if file and (Path(file) / "pre-push").is_file():
+        return "OK", item, "git checks a push of main in this shell"
+    try:
+        state, detail = refs.survey(repo)[:2]
+    except (OSError, ValueError) as e:
+        return "WARN", item, f"it could not be read ({e}): only the text guard may stand over main"
+    if state == "absent":
+        return "SKIP", item, "no git work tree here, or no git on PATH"
+    if not any(env.get(v) for v in refs.SESSION_VARS):
+        return "SKIP", item, f"this terminal is no agent's, so its pushes are not checked; for an agent's session: {state}"
+    if state == "current":
+        return "WARN", item, "written, but this shell started without it: a new session has it"
+    if state in ("written", "rewritten"):
+        return "WARN", item, "not in force: a session with the plugin loaded writes it at its start (hook-refs.py --install by hand)"
+    return "WARN", item, f"kept out: {detail}"
+
+
 def check_station(repo, unit=None):
     """[(level, item, message)] for every station item, in reading order."""
     out = []
@@ -683,6 +712,7 @@ def check_station(repo, unit=None):
         for item in ("trust", "tools", "gate-task"):
             add("SKIP", item, "no mise config")
     out.extend(make_items(repo)[0])
+    out.append(push_check(repo))
 
     # the discipline
     vdir = wire.virtual_dir(repo)
@@ -1370,10 +1400,14 @@ def make_cases(tmp):
     os.environ["PATH"] = keep_path
     (a / "Makefile").rename(a / "Makefile.off")
     without = check_station(a)
+
+    def other(items):  # git left that PATH with make, and the row on the check over main asks git
+        return [row for row in items if row[1] != "push-check"]
+
     (a / "Makefile.off").rename(a / "Makefile")
     cases.append((all(lv_ == "SKIP" for l_, i_, _ in gone for lv_ in [l_] if i_ in make_items_named)
                   and next(m for l_, i_, m in gone if i_ == "make").startswith("make not on PATH")
-                  and verdict(gone) == verdict(without) and not (a / "ran").exists(),
+                  and verdict(other(gone)) == verdict(other(without)) and not (a / "ran").exists(),
                   "AC1 make absent from PATH: SKIP station.make, every make item SKIP, the verdict unchanged"))
     other = tmp / "bmake"
     other.write_text("#!/bin/sh\necho 'bmake 20240711'\n", encoding="utf-8")
@@ -1471,7 +1505,37 @@ def make_cases(tmp):
                   "AC8 mise gate task and ratified Makefile: gate runs mise; --runner make runs Make"))
     (g / "mise.toml").unlink()
     cases.append(("GNU make" in captured(cmd_gate, g, GATE_TASK, None, 30)[1], "no mise gate task: gate runs Make"))
-    return cases + scaffold_cases(tmp)
+    return cases + push_check_cases(tmp) + scaffold_cases(tmp)
+
+
+def push_check_cases(tmp):
+    """The station's row on the check over main, on a real repository: before it is written, once it is, and in its shell."""
+    repo = tmp / "pushed"
+    repo.mkdir()
+    agent = {"CLAUDECODE": "1"}
+    kept = {k: os.environ.pop(k) for k in list(os.environ) if k.startswith("GIT_CONFIG")}
+    try:
+        cases = [(push_check(repo, agent)[0] == "SKIP", "push-check: outside a repository, SKIP")]
+        subprocess.run(["git", "init", "-q", str(repo)], check=True, capture_output=True)
+        level, _, why = push_check(repo, agent)
+        cases.append((level == "WARN" and "not in force" in why and not (repo / ".claude").exists(), f"push-check: not written, WARN, and nothing is written ({why})"))
+        cases.append((push_check(repo, {})[0] == "SKIP", "push-check: a terminal that is no agent's, SKIP"))
+        subprocess.run([sys.executable, str(HERE / "hook-refs.py"), "--install", str(repo)], check=True, capture_output=True)
+        level, _, why = push_check(repo, agent)
+        cases.append((level == "WARN" and "new session" in why, f"push-check: written, and this shell has it not, WARN ({why})"))
+        env = json.loads((repo / ".claude" / "settings.local.json").read_text(encoding="utf-8"))["env"]
+        cases.append((push_check(repo, dict(agent, **env))[0] == "OK", "push-check: in the shell a session starts, OK"))
+        cases.append((push_check(tmp, dict(agent, **env))[0] == "OK", "push-check: and in a shell opened above the clone"))
+        (repo / ".git" / "regency-hooks" / "pre-push").unlink()
+        cases.append((push_check(repo, dict(agent, **env))[0] == "WARN", "push-check: named, but its file is gone, WARN"))
+        os.environ.update({"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "a.b", "GIT_CONFIG_VALUE_0": "c", "GIT_CONFIG_PARAMETERS": "'x.y'='z'"})
+        level, _, why = push_check(repo, agent)
+        cases.append((level == "WARN" and "kept out" in why, f"push-check: another tool holds both variables, WARN ({why})"))
+    finally:
+        for k in [k for k in os.environ if k.startswith("GIT_CONFIG")]:
+            del os.environ[k]
+        os.environ.update(kept)
+    return cases
 
 
 def scaffold_cases(tmp):

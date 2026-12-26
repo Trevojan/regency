@@ -17,7 +17,7 @@ Two layers, one script, `scripts/station.py`:
 
 | Layer | Items | Needs |
 |---|---|---|
-| discipline (regency) | `ledger`, `lineage`, `stale`, `f0` | nothing beyond regency |
+| discipline (regency) | `push-check`, `ledger`, `lineage`, `stale`, `f0` | nothing beyond regency |
 | instrument (mise) | `mise`, `config`, `trust`, `tools`, `lock`, `tasks`, `gate-task` | mise on PATH; optional |
 | instrument (Make) | `make`, `makefile`, `ratified`, `make-gate` | GNU make on PATH and a Makefile; optional |
 
@@ -45,7 +45,7 @@ One line per item: `OK`, `WARN`, `FAIL`, `SKIP` or `MANUAL`, then `station: gree
 | Verdict | Meaning | The pass |
 |---|---|---|
 | green | prepped | may open |
-| amber | prepped with gaps (no lock, floating pin, STALE lines, no gate task) | may open; each WARN goes into the declaration's `defects` |
+| amber | prepped with gaps (no lock, floating pin, STALE lines, no gate task, no push check) | may open; each WARN goes into the declaration's `defects` |
 | red | a FAIL | does not open: `HOLD`, routed to whoever owns the item |
 
 Who owns a FAIL:
@@ -59,6 +59,9 @@ Who owns a FAIL:
 | `ratified` | Regent | the Regent reviews (`station.py ratify`) and ratifies |
 | `ledger` | PO | the unit listed in `.shortcuts/.virtual/ongoing.json` |
 | `lineage` | Regent | `vp.py check` clean (never "fix" the manifest unasked) |
+
+`station.push-check` says whether git checks a push of `main` in this shell (`library/hooks.md` §2): `OK` in force, `WARN`
+not written, written but started without, or kept out by another tool's setting. It never fails and writes nothing.
 
 `MANUAL station.f0` is the part no script can see: norm ratified, criteria challenged, oracle supplied.
 Read it from the Pass Declaration (team check 4, stages 2–3); do not restate it.
