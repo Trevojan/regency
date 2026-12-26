@@ -1,11 +1,19 @@
 {
   "_about": "regency's own work: the first peek on returning to this folder (python scripts/vp.py ongoing). It points, never copies: the detail is in .changelog/. The hooks and /regency:health read a project's .guidelines/ only, so this ledger is read by vp.py alone.",
   "schema": 1,
-  "updated": "2026-12-25",
+  "updated": "2026-12-26",
   "items": [
     {"id": "grant-latest", "title": "the Regent's own line, the push grant, /regency:latest, the push guard on real refs (hook-refs.py)", "state": "review", "who": "DV", "since": "2026-11-06",
      "where": ["branch:plumbing", "pass:grant-latest dv.build 3", "pass:grant-latest qa.verify 3 escalated", "pass:grant-latest dv.build 4", "pass:grant-latest qa.verify 4 refused @9fbb2c1", "pass:grant-latest dv.build 5", "pass:grant-latest qa.verify 5 refused @63cd097", "pass:grant-latest dv.build 6", "pass:grant-latest qa.verify 6 signed @0c45883", "pass:grant-latest po.accept 6 @7ae743e", "pass:grant-latest dv.build 7", "pass:grant-latest qa.verify 7 signed @1c4fed2", "pass:grant-latest po.accept 7 @a84b23d", "pass:grant-latest dv.build 8", "pass:grant-latest qa.verify 8 escalated @e35b22b", "pass:grant-latest dv.build 9", "pass:grant-latest qa.verify 9 signed @527ee2b", "pass:grant-latest close", "scripts/guard-push.py", "scripts/hook-refs.py", "scripts/hook-hazard.py", "scripts/judge.py", "skills/latest/SKILL.md"], "next": "verified on plumbing (QA-grant-latest-09, Verified-Draft) and built as 3.4; judge.md §2 and hooks.md §2 ratified at 527ee2b (the Regent, 2026-12-02); D19, then the Regent reviews 3.4 on main", "source": ".changelog/CHECKPOINT.md#next-in-order"},
-    {"id": "guards-followups", "title": "the guards line's low defects still open: N16 (sudo past an unreadable folder), R6 (a link or repository made earlier in the same line), a repository nested in a dot folder a glob picks under dotglob or GLOBIGNORE, unseen by the search; the known-open rows R3 (a force through an alias, the station not reporting hook-refs), R4 (one $( ) makes every act in its line ask); R2 (hook-refs' hook-in-configuration way never exercised); PowerShell's set read as bash's; three retired allow cases unrecorded in the change notes", "state": "backlog", "source": ".changelog/inspection/QA-grant-latest-06.md"},
+    {"id": "guards-followups", "title": "the guards line's low defects still open: R3's force through an alias; R2 (hook-refs' hook-in-configuration way never exercised by QA: it needs a git that runs hooks from its configuration, which 2.43 does not); PowerShell's set read as bash's; a link cp -a, tar or mklink makes on the line; three retired allow cases unrecorded in the change notes", "state": "backlog", "source": ".changelog/inspection/QA-grant-latest-06.md"},
+    {"id": "line-made", "title": "what a line makes before its act went unread (ln -s ../out l && rm -rf l/*, a mv brought in and removed: R6), a clone in a dot folder a glob may pick, a sudo's removal past an unreadable folder (N16); and one $( ) made every act on its line ask (R4)", "state": "review", "who": "DV", "since": "2026-12-26",
+     "where": ["branch:cloud", "scripts/hook-hazard.py", "scripts/judge.py", "library/judge.md", "library/hooks.md"],
+     "next": "the Regent reviews on cloud, and ratifies or rewords judge.md section 2 (the line's own links and moves, dot folders, sudo, the paragraph on $( )) and hooks.md section 2 (hook-hazard --selftest 1160/1160, judge 99/99)",
+     "source": ".changelog/inspection/PO-grant-latest-07-accept.md"},
+    {"id": "push-check", "title": "the station did not say whether git checks a push of main in this shell (guards-followups R3)", "state": "review", "who": "DV", "since": "2026-12-26",
+     "where": ["branch:cloud", "scripts/station.py", "skills/station/SKILL.md"],
+     "next": "the Regent reviews on cloud: station.push-check is OK, WARN or SKIP, never FAIL (station --selftest 94/94)",
+     "source": ".changelog/inspection/PO-grant-latest-07-accept.md"},
     {"id": "grant-places", "title": "what a grant names and where an act lands: a name with a leading dot (D3), a '..' past a link outside (N3), a link inside the repository (N4), a submodule's git folder (N25), git submodule foreach, a cd inside an eval; and prompts that guarded nothing: a folder only shaped like a repository (N9, N14), a git clean that removes no folder (N18), cmd's /s switches, a session opened through a link; m\\ain past the text guard (D4)", "state": "review", "who": "DV", "since": "2026-12-25",
      "where": ["branch:cloud", "scripts/hook-hazard.py", "scripts/judge.py", "scripts/guard-push.py", "library/judge.md", "library/hooks.md"],
      "next": "the Regent reviews on cloud, and ratifies or rewords judge.md section 2 and hooks.md section 2 (hook-hazard --selftest 1083/1083, judge 99/99, guard-push 149/149; about 1,750 covered removals run for real on random link trees, none outside its grant but a link removed by its own name, N35); no independent QA pass", "source": ".changelog/inspection/QA-grant-latest-06.md"},
@@ -42,7 +50,6 @@
      "where": ["branch:plumbing", "scripts/migrate.py"], "next": "the Regent reviews 3.3 on main (migrate --selftest 44/44)", "source": ".changelog/HISTORY.md#33"},
     {"id": "authoring", "title": "commits: the Regent as author, Claude [Model] as co-author", "state": "review", "who": "DV", "since": "2026-11-06",
      "where": ["library/conventions.md", "skills/arrange-cycle-commit/SKILL.md", "CONTRIBUTING.md"], "next": "the Regent reviews 3.3 on main; other sessions read the rule after the next install", "source": ".changelog/HISTORY.md#33"},
-
     {"id": "release", "title": "turn on immutable releases, publish v3.4 from main with the .plugin attached; test the pinned install", "state": "backlog", "who": "RGN", "source": ".changelog/CHECKPOINT.md#next-in-order"},
     {"id": "doctor-required", "title": "doctor as a required check on main", "state": "backlog", "who": "RGN", "source": ".changelog/ROADMAP.md#candidates-seen-while-building"},
     {"id": "install", "title": "keep one install (machine and account)", "state": "backlog", "who": "RGN", "source": ".changelog/CHECKPOINT.md#next-in-order"},
@@ -60,13 +67,15 @@
     {"id": "step-15", "title": "the RGN-DV charter", "state": "backlog", "source": ".changelog/ROADMAP.md#the-method-chain-the-max-of-the-ladder"},
     {"id": "returned-span", "title": "a returned span reaches the Regent as the PO's plan", "state": "backlog", "source": ".changelog/ROADMAP.md#queued-from-the-book"},
     {"id": "alarms-once", "title": "an answered alarm is recorded once, never raised again", "state": "backlog", "source": ".changelog/ROADMAP.md#queued-from-the-book"},
-    {"id": "qa-shell", "title": "compare the tree after QA returns with the gate's state", "state": "backlog", "source": ".changelog/ROADMAP.md#queued-from-the-book"},
+    {"id": "qa-shell", "title": "compare the tree after QA returns with the gate's state", "state": "review", "who": "DV", "since": "2026-12-26",
+     "where": ["branch:cloud", "scripts/station.py", "skills/station/SKILL.md", "skills/team/SKILL.md", "library/team/references/packets.md"],
+     "next": "the Regent reviews on cloud, and ratifies or rewords the paragraph in the team playbook's step 5 and the QA row of packets.md (station.py tree: 9 cases on a real repository)",
+     "source": ".changelog/ROADMAP.md#queued-from-the-book"},
     {"id": "exposure", "title": "an exposure slot in the PO's frame", "state": "backlog", "source": ".changelog/ROADMAP.md#queued-from-the-book"},
     {"id": "intake-notes", "title": "quality brief freeze, PO acceptance, G1 sampling", "state": "backlog", "source": ".changelog/ROADMAP.md#queued-from-the-book"},
     {"id": "C-09", "title": "phases are a sequence within the declared span", "state": "backlog", "source": ".changelog/ROADMAP.md#queued-from-the-book"},
     {"id": "C-10", "title": "cloud writes: align conventions section 6", "state": "backlog", "source": ".changelog/ROADMAP.md#queued-from-the-book"},
     {"id": "C-12", "title": "drop the words 'Big-O basis'", "state": "review", "who": "DV", "since": "2026-12-09", "where": ["branch:cloud", "library/conventions.md", "library/ids.md", "library/task-granulation.md"], "next": "the Regent reviews on cloud: the words are gone from conventions section 11, ids.md and task granulation", "source": ".changelog/ROADMAP.md#queued-from-the-book"},
-
     {"id": "step-10", "title": "/regency:normalise", "state": "blocked", "blocked_by": "RGN: doubts N1 and N2", "source": ".changelog/ROADMAP.md#the-method-chain-the-max-of-the-ladder"},
     {"id": "hazard-cloud", "title": "a hazard hold a cloud session could not release", "state": "blocked", "blocked_by": "RGN: closed by 3.1 (the Judge locks nothing), or still owed", "source": ".changelog/ROADMAP.md#queued-from-the-book"},
     {"id": "infrastructure", "title": "money operations; a cloud API over HTTP is a write", "state": "blocked", "blocked_by": "RGN: still for hook-hazard.py after 3.1, or for the Judge", "source": ".changelog/ROADMAP.md#queued-from-the-book"},
@@ -90,5 +99,7 @@
     {"id": "judge-check-glob", "title": "judge.py check delete reads a glob as a plain name (guards-followups, attempt 8)", "state": "review", "who": "DV", "since": "2026-12-10", "where": ["branch:cloud", "scripts/judge.py", "library/judge.md"], "next": "the Regent reviews on cloud, and ratifies or rewords judge.md §2's sentence on check (ratified text, reworded to match the code): check reads the paths through hook-hazard.act_paths (judge --selftest 92/92)", "source": ".changelog/inspection/QA-grant-latest-08.md"},
     {"id": "grant-divided", "title": "the ask's reason cut with an ellipsis, so a grant proposal shows incomplete (guards-followups)", "state": "review", "who": "DV", "since": "2026-12-10", "where": ["branch:cloud", "scripts/judge.py", "scripts/hook-hazard.py", "library/judge.md"], "next": "the Regent, 2026-12-10: the limit stays, a long grant is divided. Reviews on cloud: covers() takes several grants of a kind, the ask proposes one part per line, none cut (judge --selftest 94/94, hook-hazard 394/394); ratify or reword judge.md section 2's 'Covered'", "source": ".changelog/inspection/QA-grant-latest-06.md"},
     {"id": "segments-comments", "title": "guard_push.segments read quotes without comments or backslashes, so a # comment holding an apostrophe or a \\' hid the rest of the line from every guard (P4)", "state": "review", "who": "DV", "since": "2026-12-12", "where": ["branch:cloud", "scripts/guard-push.py", "scripts/hook-hazard.py", "scripts/hook-journal.py", "library/hooks.md"], "next": "the Regent reviews on cloud: segments() skips comments, honours backslashes, reads $( ) inside \"...\" and re-reads after a quote left open (guard-push 124/124, hook-hazard 746/746, hook-journal 12/12)", "source": ".changelog/inspection/QA-station-make-04.md"}
+
+
   ]
 }

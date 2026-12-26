@@ -94,7 +94,7 @@ Decisions taken while writing the Manual, waiting to be applied (dated; the sour
 | 2026-10-22 | hazard-cloud | a hazard hold that could not be released in a cloud session; 2.11's reminder fix answers the release word, but permits still need the role agents installed | `library/hooks.md` §0, `hook-hazard.py` |
 | 2026-10-13 | returned-span | a returned span reaches the Regent as the PO's plan (a G2 packet); a wider span is a new version opened by the Regent | `library/team/ORCHESTRATION.md` §14 |
 | 2026-10-13 | alarms-once | an alarm the Regent already answered is recorded once and never raised again | a warnings record in `.decisions/` |
-| 2026-10-13 | qa-shell | QA's shell writes: compare the tree after QA returns with the state the gate passed | the team playbook |
+| 2026-10-13 | qa-shell | QA's shell writes: compare the tree after QA returns with the state the gate passed (built on `cloud` 2026-12-26, in review: `station.py tree`) | the team playbook |
 | 2026-10-13 | infrastructure | money-related operations are the Regent's; a cloud API reached by an HTTP client is classified as a write | `hook-hazard.py` |
 | 2026-10-13 | exposure | an exposure slot in the PO's frame, compared with the gate's F3 diff | the frame, the gate |
 | 2026-10-13 | intake notes | the first freeze of a quality brief goes to the Regent; PO acceptance is a recommendation; sample the G1 ledger | `ORCHESTRATION.md`, `gov.py` |
@@ -174,7 +174,7 @@ the Regent's merge of `testing` into `main` (done 2026-10-29).
   of the repository on that one verb (QA, 2026-11-06). Fixed on `cloud`
   (2026-12-10, in review): the verb's line names the rows it ratified, a `push` row first.
 - `/regency:station` reporting `hook-refs.py`: installed, current, or kept out, and whether this session's shells have the
-  setting.
+  setting. Built on `cloud` (2026-12-26, in review): `station.push-check`.
 - `hook-hazard.py` reads force from text, so a wrapped or continued force-push outside `main` is not asked about. It also
   asks on `--force --no-force`, and the push guard denies `--no-dry-run -n`: both err toward stopping (QA, 2026-11-06).
 - `--no-verify` is asked about only where the text guard can read it, so a continuation, an alias or a wrapper reaches no ask
