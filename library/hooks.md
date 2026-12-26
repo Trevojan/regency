@@ -194,10 +194,9 @@ covered by no grant. The rule, and the places known where this reader reads less
 `library/judge.md` §2: a line read as physical where bash may be logical (N17); a git pathspec with magic or a wildcard
 read as all it could match (N19); a glob's first wildcard
 part read wider than bash (a bracket holding a class, `fnmatch`'s `[^…]`) and the rest of it not read; a dot folder a
-glob's wildcard picks under `dotglob` or `GLOBIGNORE`, which the search below skips, with any repository nested in it; a
-link that leads out,
-removed by its own name, read as the place it leads to (N7); a link or repository the line itself makes (R6). Not read
-either: the glob options `nocaseglob` (`.G*` reaches the `.git` under it) and `extglob` (`!(…)` and `@(…)`
+glob's wildcard picks, read as picked whether or not `dotglob` is set; a link that leads out,
+removed by its own name, read as the place it leads to (N7); a link the line makes with anything but `ln -s`, and a
+repository it makes (R6). Not read either: the glob options `nocaseglob` (`.G*` reaches the `.git` under it) and `extglob` (`!(…)` and `@(…)`
 are cut at the parenthesis), PowerShell's own reading of a `..` in a path, and git's `--recurse-submodules`, which
 reaches nested repositories with no removal.
 

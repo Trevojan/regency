@@ -47,8 +47,13 @@ naming `physical` for a shell the line starts (N17). It turns it off at a `set +
 surely runs that `set` in the same shell: alone between `;`, in no branch, loop, group or pipe; else the line stays
 physical, which asks where the two modes land apart. `cd -L` still moves logically. A `set` holding a letter bash does
 not know changes nothing, and an `-o` name bash does not know stops it there. The later paths and git acts
-resolve from where the reader leaves the shell, against the file system as it stands before the line runs: a link or a
-repository the line makes is not seen (R6).
+resolve from where the reader leaves the shell, against the file system as it stands before the line runs, and through
+what the line itself makes first (R6): past a link an `ln -s` makes, a path is read where the link will lead
+(`ln -s ../out l && rm -rf l/*` asks), its own name given to `rm` or `unlink` as the link; and a removal of what a `mv`
+brought in from outside, or of a folder above it, also names the place it came from. What a `mv` moves inside the
+repository stays inside. Not read: a link made by any other program (`cp -a`, `tar`, `mklink`, `New-Item`), by a script or
+by a make's recipe, or at a place no script knows; and a repository the line makes (`git clone`, `git init`), which holds
+nothing that was there before the line.
 
 **Where a path lands.** A path written inside the repository is in it only where the file system lands it: every
 symbolic link on it followed, the last one too, and every `..` read from where a link leads; and short of any repository
@@ -99,26 +104,29 @@ each read as a folder: the pattern of `-e` or `--exclude`, glued on or in the ne
 where git runs, and neither that pattern nor `-d` narrows it. A git pathspec with magic (`:!…`, `:^…`, `:(exclude)…`,
 `:/`) is
 read as the whole repository, for `git checkout --` and `git restore` too, and one with a wildcard, which git matches
-across `/`, as everything below the folder before it (N19). A glob reaches the entries its first wildcard part picks, a
-dot name only when that part opens with a dot,
-as bash expands it with no glob option set. The part is read both as bash reads it and as Python's `fnmatch` does, and an
-entry either reading picks is picked: bash's reading negates `[!…]` and `[^…]`, runs a range by code point, and reads a
+across `/`, as everything below the folder before it (N19). A glob reaches the entries its first wildcard part picks. The part is read both as bash reads it and as Python's `fnmatch` does, and an
+entry either reading picks is picked, dot names too, since the agents' shell may set `dotglob` or `GLOBIGNORE`: bash's reading negates `[!…]` and `[^…]`, runs a range by code point, and reads a
 bracket holding a class (`[[:alpha:]]`), `[=…=]`, `[.….]` or a reversed range as any one character, wider than bash and
-never narrower; `fnmatch` reads `[^…]` as a set holding `^`. So under `dotglob` or `GLOBIGNORE` the search skips a dot
-folder the wildcard picks, and a repository nested in it is not seen: `rm -rf src/*` stays covered over
-`src/.cache/clone` (the root's own `.git` is read under them, above). The search below follows no link, enters no `.git`,
-passes a folder the hook's user cannot read, which a removal run as that user cannot go below either (one under `sudo`
-can: N16), and ends at each repository it finds; one that runs past the line's 3 seconds places nothing, so the act asks,
+never narrower; `fnmatch` reads `[^…]` as a set holding `^`. So `rm -rf src/*` asks over
+`src/.cache/clone`, though a bash with neither option set leaves it. The search below follows no link, enters no `.git`,
+passes a folder the hook's user cannot read, which a removal run as that user cannot go below either (behind `sudo`,
+`doas`, `su`, `pkexec` or `run0`, which can, such a folder places nothing, so the act asks: N16), and ends at each repository it finds; one that runs past the line's 3 seconds places nothing, so the act asks,
 as does a glob whose part is not read by then or is longer than 4,096 characters (`library/hooks.md` §2).
 `judge.py check delete` answers as the guard reads `rm -rf` on the paths it is given (`hook-hazard.act_paths`): below
 them the same way, the root's `.git` included, and a glob as the guard reads it.
 
-A path no script can place is covered by no grant, `**` included: `"$d"`, `$( )`, backticks, `xargs`, `env -C`, `GIT_DIR`,
+A path no script can place is covered by no grant, `**` included: `"$d"`, `$( )` and backticks (below), `xargs`, `env -C`, `GIT_DIR`,
 `GIT_WORK_TREE`, `core.worktree`, bash's `~-`, a `cd` to an unknown place or after `( )`, one into a folder
 that does not exist on a line that goes on when a command fails (`cd nope; rm -rf ../x`: bash is still where it was), one
 by a relative name while `CDPATH` is set, a git act in a folder no script can know
 (`cd "$X"`, `--git-dir`), and a backslash read off Windows, where it may be a separator or an escape. What the guard does
 not read at all is in `library/hooks.md` §2.
+
+**A `$( )` anywhere on the line** leaves every act of the line unplaced, except where what it prints can name no other
+command's path (R4): in the words of an `echo` or a `printf`, or as the value of an assignment that stands alone
+(`NOW=$(date)`, with an `export` or not). `rm -rf build && echo "done $(date)"` reads as its `rm`; a word holding `$NOW` is
+still one no script can place. A backtick, a `$( )` inside another, a group, a redirect or a comment on that line, or an
+assignment to a name the shell reads paths by (`HOME`, `PATH`, `IFS`, `GLOBIGNORE`), leaves it unplaced as before.
 
 **Never granted**, so they keep asking or denying whatever a grant says: installing system software, destructive SQL,
 docker prunes and disk tools (data outside files), cloud writes (conventions §6) and pack consent (T5). `edit` and
