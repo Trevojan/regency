@@ -48,7 +48,7 @@ D#         Step, a part of the module, coupled to its siblings
   │
 T#         Task, a piece of code. One work session; the DV decides how many commits
   │
-F0–F6      Phase, the layer the task is allowed to touch
+F0–F6      Phase, a layer of the system; a task takes the phases of its span in order
 ```
 
 Example of reading the full tree:
@@ -137,8 +137,9 @@ sum above it.
 
 ## 7. Phase
 
-Phases are not stations on an assembly line. Nothing leaves one phase and enters
-the next. They are layers of depth of the system, each with an owner:
+Phases are a sequence, `F0` to `F6`. Each one is a layer of the system with an
+owner, and rests on the one before it: a rule needs its contract, an exposure
+needs its rule.
 
 | F | Name | Owner | Contribute | Never |
 |---|---|---|---|---|
@@ -154,9 +155,13 @@ A task declares a **span**, the range of phases it is allowed to touch.
 `M03.S02.T04 [F1–F3]` may only work from contract to exposure. The span
 determines which roles take part in that task.
 
-There is no progress from F0 to F6. A task does not advance from phase to phase;
-it is contained in the span it declared. Leaving the span is a containment
-failure, not progress.
+Within its span a task passes the phases in order, from the first it declared to
+the last: `[F1–F3]` does the contract, then the rule, then the exposure. The
+phases outside the span are not this task's: leaving the span is a containment
+failure, not the next step.
+
+The phase a task has reached is not its progress. Progress is counted on the
+checklist (§16).
 
 F0 is anchored in a human. An agent authorized to write norms writes the norm that
 justifies the code it has already produced. Norms are the court of appeal and the
@@ -400,7 +405,8 @@ the two types what it should compute.
 | Context leakage | An agent cites information it never received | Isolated contexts; treat as a containment bug |
 | Invented code | A typed identifier diverges from the tree | Identifiers derived from position |
 | Falsely closed step | Completed tasks counted as closure | Closing requires the gate, not just the tasks |
-| Progress by phase | A task reported as advancing from F0 to F6 | Phase is depth; measure by the checklist |
+| Phase out of order | A rule written before its contract, an exposure before its rule | The DV takes the phases of the span in sequence |
+| Progress by phase | The phase a task has reached reported as how much of it is done | Measure by the checklist |
 | Review debt | The queue of merged and unreviewed work grows | Stop dispatching. The queue is the ceiling |
 | Plan drift | Commits stop corresponding to tasks | One session per task; every commit cites its task; no commit spans tasks |
 
@@ -469,7 +475,7 @@ the queue.
 | **Module** (`M#`) | Feature that works without depending on the others. Unit of parallelism |
 | **Step** (`D#`) | Part of the module, coupled to its siblings. Closes through the gate |
 | **Task** (`T#`) | A piece of code. One session; one or more commits, each citing the task |
-| **Phase** (`F0`–`F6`) | Layer of depth the task may touch |
+| **Phase** (`F0`–`F6`) | Layer of the system; a task takes the phases of its span in order |
 | **Span** | The range of phases the task declared it would touch |
 | **Gate** | Rule A, Rule B, tests and manifest diff. Runs before the human |
 | **Packet** | The summary the human reviews in place of the code |

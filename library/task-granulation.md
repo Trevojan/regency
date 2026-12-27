@@ -21,10 +21,10 @@ feature of the solution. Ids are derived from position and never typed: `M03.S02
 
 ## Seven phases, one pattern
 
-Every task is conducted through **seven phases, F0 to F6**: fixed, numbered and bound to the project's
-Business Rules. **Each phase follows the same pattern.** (F0 Norm, F1 Contract, F2 Rule, F3 Exposure,
+Every task is conducted through **seven phases, F0 to F6**: fixed, numbered, taken in sequence and bound to
+the project's Business Rules. **Each phase follows the same pattern.** (F0 Norm, F1 Contract, F2 Rule, F3 Exposure,
 F4 Consumption, F5 Surface, F6 Closure: the phases of `library/team/ORCHESTRATION.md` §7.) A task declares
-the span it may touch, for example `[F1–F3]`, and stays inside it.
+the span it may touch, for example `[F1–F3]`, passes its phases in order and stays inside it.
 
 ## Rules that follow
 

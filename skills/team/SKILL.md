@@ -271,8 +271,9 @@ applicable`. **The denominator is the number of applicable items**: a task that 
 DA item, and counted over twelve it could never reach one hundred percent. Marking an item not
 applicable is a recorded decision, never an omission.
 
-**Progress is read from the checklist, never from the phase.** A task is contained in the span it
-declared; it does not advance from F0 to F6, and leaving the span is a containment failure.
+**Progress is read from the checklist, never from the phase.** A task passes the phases of the span it
+declared in order (`ORCHESTRATION.md` §7), but the phase it has reached does not say how much of it is done,
+and leaving the span is a containment failure.
 
 **The version is derived from the tree, never typed:** major = an official production deployment;
 minor = modules concluded; patch = steps with the gate closed; `+hash` = the revision measured. If the
