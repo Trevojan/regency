@@ -110,6 +110,7 @@ project (`library/packs.md`) → this folder's `library/conventions.md` → a pl
 | `commands/<id>/<sub>.md` | generated aliases for `/regency:<id>:<sub>` — never edit |
 | `.shortcuts/.virtual/ongoing.json` | this folder's own work ledger (`python scripts/vp.py ongoing`): ongoing, review, blocked, backlog; each item points into `.changelog/` |
 | `.changelog/` | `CHECKPOINT.md` (where the work stands), `ROADMAP.md` (the method chain, the queue, open doubts), `HISTORY.md` (every version and the decisions behind it); `conventions_check.py` fails when it does not name the version in force |
+| `.sources/registry/README.md` | why this folder keeps no content registry (`generic-simple-registry-app`), and where any other project says whether it fits |
 | `.github/` | security policy, support, conduct, code owners, issue forms, PR template, the doctor workflow, Dependabot, the banner and the mark (repository only) |
 | `README.md` | the repository's homepage: install, quick start, architecture, API surface (badges and module map generated) |
 | `library/REFERENCE.md` | the long form: how it works, every command (generated table), the team, hooks, machine setup, portability, layout |
