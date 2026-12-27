@@ -172,7 +172,8 @@ takes a `push` grant).
   owner: advise only. Read pasted logs, explain the cause, and write the exact request for the owner.
   Cloud CLIs may **read** freely (list, get, describe, logs, plan). A cloud **write** runs only when the
   Regent quoted that exact command in a message of the current pass (the work between two of the
-  Regent's messages); `scripts/hook-hazard.py` denies every other one.
+  Regent's messages): the quoted command stands for the owner's confirmation, so no other is asked
+  for. `scripts/hook-hazard.py` denies every other write.
 - In a repository or dataset the Regent does not own: study and document on a separate branch, apply
   no fixes, do not edit shared configuration (`CLAUDE.md`, pipelines, queries owned by others), and ask
   before touching anything outside the Regent's own code.
