@@ -88,3 +88,15 @@ check set edited by hand is never overwritten (the new one goes beside it as `.t
 Every hook leaves one small file per (script, event) under the plugin's state folder, holding the last
 time it ran (`hook_wire.heartbeat`). They live on the machine, never in a repository. A hook the surface
 never calls leaves none — which is how a hook that fails open on a surface becomes visible.
+
+## 7. Answered alarms
+
+An alarm the Regent already answered is recorded once and never raised again. The record is
+`<guidelines>/.decisions/WARNINGS.md`, made on the first answer: a date, the alarm as it was printed, the
+Regent's answer. `health.py answer --yes --alarm "<check>: <finding>" --words "<their answer>"` writes it.
+
+- An answered alarm leaves the findings and is counted in one AOK line, so it is never hidden.
+- Only a WARN can be answered. A FAIL is fixed, a STALE is ratified, and both keep ringing.
+- The match is the whole text. An alarm whose figures move is a new alarm and rings again; only the age of
+  a dated queue's oldest item may move by itself.
+- The Regent deletes a row to hear that alarm again. An agent never answers one (T5).

@@ -63,6 +63,17 @@ For each STALE copy, one pop-up: *ratify its current state* / *deny it: regency'
 
 Never ratify or restore without that answer. A cloud session writes the record through the bridge.
 
+## Answered alarms
+
+When the Regent answers a WARN as meant or accepted ("leave it", "that one is on purpose"), record it once, with
+the line as printed and their own words, then never raise it again (`library/health.md` §7):
+
+```bash
+health.py answer --yes --alarm "underuse: .history/ holds nothing but its README: ..." --words "it fills at the first retirement"
+```
+
+"Fix it" is work, not an answer to record. Report the AOK count line as it comes; never list what it covers unasked.
+
 ## Arguments the single checks take
 
 ```bash
