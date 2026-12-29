@@ -86,7 +86,7 @@ by hand and declared `manual` in the pass.
 | Rule B | does every new reference point inward — `_PANEL → _DRIVE → _CORE → _ENGINE`? | `AR3`–`AR7` |
 | Span | are the phases touched a subset of the span declared? | ORCH §7 |
 | Tests | did a failing test precede the change, and is the inherited suite green, project by project? | DV §10, QA §10 |
-| Surface diff | did the F3 manifest change, and was that declared? | ORCH §15 |
+| Surface diff | is the F3 manifest's diff the exposure the story declares, entry by entry? A story framed with no exposure slot declares `none` | ORCH §13, §15 |
 | Project creation | was any project created without the confirmation `AR9` requires? | `AR9` |
 
 In a dotted-layout project the "Norms" column is the project's own equivalents; read

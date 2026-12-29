@@ -261,7 +261,7 @@ person or QA agent sees anything:
 | **Rule A** | Legality of the declaration: what was declared is declarable at that point |
 | **Rule B** | Direction of reference: nothing references a layer it should not |
 | **Tests** | The suite passes, and a failing test preceded the rule change |
-| **F3 manifest diff** | The exposed surface has not grown without declaration |
+| **F3 manifest diff** | The exposed surface moved exactly as the story's exposure declares: nothing undeclared, nothing declared and missing |
 
 For a person, these rules prevent drift over time. For an agent, they are the
 compression mechanism: a machine-verifiable claim that the output is where it says
@@ -299,8 +299,10 @@ the gate is good and cheap, and indicates that the gate works.
 ```
 
 **1 · Frame (PO).** Issues the story: problem, acceptance criteria, what is out of
-scope, the declared span and the citation of the F0 norm it serves. Rejected if
-the span is not declared or the norm is not cited.
+scope, the declared span, the exposure (what the task adds to, changes in or
+removes from the F3 manifest, or `none`) and the citation of the F0 norm it
+serves. Rejected if the span or the exposure is not declared or the norm is not
+cited.
 
 **2 · Challenge (QA).** Reads the criteria before implementation and returns the
 ambiguities. It is the cheapest defect removal in the cycle and the one most often
@@ -341,7 +343,7 @@ The human does not review the code. The human reviews the packet:
 
 - the declared span against the span actually touched
 - the gate result
-- the F3 manifest diff, normally empty and noisy when it is not
+- the F3 manifest diff against the story's exposure, normally empty and noisy when it is not
 - the QA's risk opinion
 - where the pass spent its time and tokens, per role (`python scripts/hook-journal.py --stages <unit>`)
 - the diff, read last and selectively
@@ -366,7 +368,7 @@ finds where it stopped, whether a new person on the team or the next agent.
 - [ ] Phases touched within the declared span
 - [ ] Rule A and Rule B pass
 - [ ] Tests pass, and a failing test preceded the rule change
-- [ ] F3 manifest diff empty or explicitly declared · **conditional**
+- [ ] F3 manifest diff equal to the story's declared exposure · **conditional**
 - [ ] QA risk opinion issued, naming what was not covered
 - [ ] PO accepted, with known defects recorded
 - [ ] Human reviewed the packet

@@ -141,7 +141,7 @@ declaration sets a status: `active`, `reused`, `skipped` (with its reason) or `h
 
 | Stage | Owner | Runs when | Produces | Accepted only if (TEAM §3) |
 |---|---|---|---|---|
-| 1 Frame | PO | criteria for this span are absent or changed | story: problem, criteria, out-of-scope, declared span, cited norm | span stated, norm cited |
+| 1 Frame | PO | criteria for this span are absent or changed | story: problem, criteria, out-of-scope, declared span, exposure, cited norm | span and exposure stated, norm cited |
 | 2 Challenge | QA | after Frame, before any build | ambiguities returned, or "verifiable" | every criterion checkable by a stranger |
 | 3 Shape | DA | the unit touches `DATA_MODEL.md`, an event, a data contract, or a number a user sees | event spec + data contract | name, trigger, payload, types, optionality, key, granularity |
 | 4 Build | DV | decision is `ACT` | commit-ready change + change notes | passes CI, rollback named, notes in the fixed shape of `library/team/references/packets.md` |
@@ -231,7 +231,7 @@ four items:
 
 1. declared span vs. span actually touched
 2. the gate result
-3. the surface diff — usually empty, and loud when not
+3. the surface diff against the story's exposure — usually empty, and loud when not
 4. QA's risk opinion
 5. where the pass spent its time: `python scripts/hook-journal.py --stages <unit>`, the per-role lines (minutes,
    tokens in and out); a stage with no figure says so, never a guess
@@ -265,8 +265,8 @@ production, not a progress mark.
 
 **The checklist of a task** (twelve items: ratified F0 norm cited; span declared before dispatch; QA
 challenged the criteria; DA specified instrumentation *if applicable*; phases touched inside the span;
-Rule A and B pass; tests pass and a failing test preceded the rule change; F3 manifest diff empty or
-declared *if applicable*; QA risk opinion naming what was not covered; PO accepted with known defects
+Rule A and B pass; tests pass and a failing test preceded the rule change; F3 manifest diff equal to
+the declared exposure *if applicable*; QA risk opinion naming what was not covered; PO accepted with known defects
 recorded; human reviewed the packet; every commit cites the task and none spans another task). Each item is `pending`, `met` or `not
 applicable`. **The denominator is the number of applicable items**: a task that touches no data never has a
 DA item, and counted over twelve it could never reach one hundred percent. Marking an item not

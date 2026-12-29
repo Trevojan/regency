@@ -781,11 +781,13 @@ def selftest():
     cases.append((check_stage(qa, st["qa.verify"], states) == [], "stage: a sound QA verify passes"))
     cases.append(("approved" in fields(check_stage(qa + "\nApproved.", st["qa.verify"], states)), "stage: bare 'approved'"))
     po = ("| | |\n|---|---|\n| **Problem** | split by centre |\n| **Acceptance criteria** | Given... |\n"
-          "| **Out-of-scope** | exports |\n| **Span** | F1–F3 |\n| **Cited norm** | AR4 |\n| **Criticality** | high |\n"
+          "| **Out-of-scope** | exports |\n| **Span** | F1–F3 |\n| **Exposure** | none |\n| **Cited norm** | AR4 |\n| **Criticality** | high |\n"
           "| **Maximum tolerable severity** | S2 |\nSUCCESS story framed and handed to QA")
     cases.append((check_stage(po, st["po.frame"], states) == [], "stage: a sound PO story passes"))
     cases.append(("span" in fields(check_stage(po.replace("F1–F3", "whatever"), st["po.frame"], states)), "stage: a span with no phase"))
 
+    cases.append((fields(check_stage(po.replace("| **Exposure** | none |\n", ""), st["po.frame"], states)) == {"exposure"},
+                  "stage: a story that declares no exposure is refused"))
     plan = ("gov: order=G2 · mode=co · element=image · from=PO · to=RGN · unit=M03.S02.T04 · key=span-returned\n"
             "ask: open story v2 with span F1–F4\n| | |\n|---|---|\n| **What does not fit** | the caller's retry |\n"
             "| **Proposed span** | F1–F4 |\n| **Without widening** | the exposure closes, the caller waits |\n"

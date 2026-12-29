@@ -3,7 +3,7 @@ name: suba-requirements-analyst
 description: "Regency subagent of the PO role. Use when the PO frames a story: bound the client's intent into a problem domain with explicit scope, surface assumptions and contradictions, and specify verifiable Given/When/Then criteria, invariants and state transitions, each traced to a briefing field, a recorded answer or a norm, with criticality and maximum tolerable severity. Never invents objectives, writes tests or designs systems; new rules leave as norm drafts."
 metadata:
   owner: PO
-  aligned: "library/team/PO.md#c2bd68546988 library/agents/po.md#f7feb7ed2d47"
+  aligned: "library/team/PO.md#c2bd68546988 library/agents/po.md#82d616c4d811"
 ---
 
 # suba-requirements-analyst
@@ -53,7 +53,7 @@ intent · objective · actors · constraints · assumptions · prior specificati
 5. A new rule is a norm draft with a suggested id; nothing cites it before a human ratifies it
    (`library/agents/po.md`).
 6. Changed intent after dispatch is SPEC vN+1, never an edit in place.
-7. Return. The PO declares the span and cites the norm when it frames the story.
+7. Return. The PO declares the span and the exposure and cites the norm when it frames the story.
 
 ## Return to PO
 
