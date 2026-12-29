@@ -92,16 +92,16 @@ Decisions taken while writing the Manual, waiting to be applied (dated; the sour
 | Date | Id | What | Where it lands |
 |---|---|---|---|
 | 2026-10-22 | hazard-cloud | a hazard hold that could not be released in a cloud session; 2.11's reminder fix answers the release word, but permits still need the role agents installed | `library/hooks.md` §0, `hook-hazard.py` |
-| 2026-10-13 | returned-span | a returned span reaches the Regent as the PO's plan (a G2 packet); a wider span is a new version opened by the Regent | `library/team/ORCHESTRATION.md` §14 |
-| 2026-10-13 | alarms-once | an alarm the Regent already answered is recorded once and never raised again | a warnings record in `.decisions/` |
+| 2026-10-13 | returned-span | a returned span reaches the Regent as the PO's plan (a G2 packet); a wider span is a new version opened by the Regent (built on `cloud` 2026-12-29, in review) | `library/team/ORCHESTRATION.md` §14 |
+| 2026-10-13 | alarms-once | an alarm the Regent already answered is recorded once and never raised again (built on `cloud` 2026-12-29, in review: `health.py answer`) | a warnings record in `.decisions/` |
 | 2026-10-13 | qa-shell | QA's shell writes: compare the tree after QA returns with the state the gate passed (built on `cloud` 2026-12-26, in review: `station.py tree`) | the team playbook |
 | 2026-10-13 | infrastructure | money-related operations are the Regent's; a cloud API reached by an HTTP client is classified as a write | `hook-hazard.py` |
-| 2026-10-13 | exposure | an exposure slot in the PO's frame, compared with the gate's F3 diff | the frame, the gate |
+| 2026-10-13 | exposure | an exposure slot in the PO's frame, compared with the gate's F3 diff (built on `cloud` 2026-12-29, in review) | the frame, the gate |
 | 2026-10-13 | intake notes | the first freeze of a quality brief goes to the Regent; PO acceptance is a recommendation; sample the G1 ledger | `ORCHESTRATION.md`, `gov.py` |
-| 2026-10-10 | C-09 | phases are a sequence: a task passes F0 to F6 within its declared span | `ORCHESTRATION.md` §7, §18 |
+| 2026-10-10 | C-09 | phases are a sequence: a task passes F0 to F6 within its declared span (applied on `cloud` 2026-12-29, in review) | `ORCHESTRATION.md` §7, §18 |
 | 2026-10-10 | C-13 | one map between mechanisms and chapters, seeded with seven patterns | the manual map in `library/` (step 12 above) |
 | 2026-10-10 | C-12 | drop the words "Big-O basis"; the levels are named O4 to O1, largest to smallest (applied on `cloud` 2026-12-09, in review) | conventions §11, `ids.md`, task granulation |
-| 2026-10-10 | C-10 | cloud writes: the Regent's quoted command stands for the owner's confirmation; align §6's wording | conventions §6 |
+| 2026-10-10 | C-10 | cloud writes: the Regent's quoted command stands for the owner's confirmation; align §6's wording (applied on `cloud` 2026-12-29, in review) | conventions §6 |
 
 ## Open doubts (the Regent decides)
 
@@ -118,6 +118,7 @@ Decisions taken while writing the Manual, waiting to be applied (dated; the sour
 | N32 | a download, a file or a decoder piped into a shell (`curl … \| sh`, `cat x.sh \| bash`, `base64 -d \| bash`) runs with no ask: the guards read only what the line itself prints | leave it, as `bash x.sh` is not asked about; or ask only where the text comes from the network or a decoder |
 | N34 | a line that itself brings the Makefile (`git clone … x && cd x && make`, `./configure && make`) runs its make with no ask: the hook finds no Makefile yet, and a make with none passes (`skills/station/SKILL.md`, "Make") | leave it, as a make with no Makefile passes today; or ask as consent when the line could write one first, which also asks on every `./configure && make` |
 | N35 | a link that leads out of the repository, removed by its own name (`rm link`), asks under `**`, and the grant the Judge proposes is the place it leads to, wider than the act (QA-grant-latest-04 N7). `judge.md` §2, ratified, says "the last one too"; a link that stays inside is taken by its own name since `grant-places` | keep the ratified sentence; or read `rm` and `unlink` on any link by its own name as the link itself, which `**` then covers |
+| N36 | intake notes: regency holds no quality brief yet, and no rate for sampling the G1 ledger; the PO's acceptance as a recommendation also moves `PO.md` §12, where the PO accepts alone | say where the brief lives and who writes it, name a rate (one in ten, or a few per pass), and confirm the PO only recommends; or drop the brief until a project needs one |
 
 Closed 2026-12-24: N33 (the Regent: the pre-push check also covers a session opened in the folder above its clones;
 `library/hooks.md` §2).
@@ -144,7 +145,8 @@ the Regent's merge of `testing` into `main` (done 2026-10-29).
 - The 25 old level names (`D` followed by a digit) left in `library/orders/` and `library/team/`: step 4 of
   the original build plan renames them; doctor warns on each. Renamed on `cloud` (2026-12-09, in review): 23 of 25;
   the two left were the Difficulty scale, renamed `X1`–`X3` (N31, the Regent, 2026-12-09).
-- Two suba spines whose alignment stamps drifted (`suba-strategy`, `suba-research`): re-read, then re-stamp.
+- Two suba spines whose alignment stamps drifted (`suba-strategy`, `suba-research`): re-read, then re-stamp. Done on `cloud`
+  (2026-12-29, in review).
 - The required status check `doctor` on `main`: the workflow last passed there at 3.1.
 - The `v3.4` release from `main`, with the `.plugin` attached; the README's pinned install points at it.
 - This folder's own ledger (`.shortcuts/.virtual/ongoing.json`) is read by `vp.py` alone: the hooks and
