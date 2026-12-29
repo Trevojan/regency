@@ -786,6 +786,17 @@ def selftest():
     cases.append((check_stage(po, st["po.frame"], states) == [], "stage: a sound PO story passes"))
     cases.append(("span" in fields(check_stage(po.replace("F1–F3", "whatever"), st["po.frame"], states)), "stage: a span with no phase"))
 
+    plan = ("gov: order=G2 · mode=co · element=image · from=PO · to=RGN · unit=M03.S02.T04 · key=span-returned\n"
+            "ask: open story v2 with span F1–F4\n| | |\n|---|---|\n| **What does not fit** | the caller's retry |\n"
+            "| **Proposed span** | F1–F4 |\n| **Without widening** | the exposure closes, the caller waits |\n"
+            "ESCALATED the span is the Regent's to open")
+    cases.append((check_stage(plan, st["po.plan"], states) == [], "stage: a returned span as the PO's plan passes"))
+    cases.append(("gov-g2-to-the-regent" in fields(check_stage(plan.replace("order=G2", "order=G1"), st["po.plan"], states))
+                  and "gov-g2-to-the-regent" in fields(check_stage(plan.replace("to=RGN", "to=DV"), st["po.plan"], states)),
+                  "stage: a plan that is not a G2 packet to the Regent is refused"))
+    cases.append((fields(check_stage(plan.replace("| **Proposed span** | F1–F4 |\n", "").replace("F1–F4", "wider"), st["po.plan"],
+                                     states)) == {"proposed-span"}, "stage: a plan with no proposed span is refused"))
+
     # ---- the schema subset
     env = envelope_schema()
     doc = {"$defs": {"n": {"type": "integer", "minimum": 2}}}

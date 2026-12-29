@@ -213,7 +213,8 @@ Never present a single-context run as isolated.
 | Return | From | To | Carrying |
 |---|---|---|---|
 | criterion ambiguous | QA (Challenge) | PO | the criterion and the nearest checkable version |
-| span must be exceeded | DV | PO | what does not fit; the pass halts — never widen silently (ORCH §14) |
+| span must be exceeded | DV | PO (`Stage: plan`) | what does not fit; the pass halts — never widen silently (ORCH §14) |
+| a returned span | PO | human | the PO's plan, a `G2` packet, as written; the task is `blocked` until the Regent opens a new version of the story, and Frame runs again on it |
 | gate red | machine | DV | the gate log; QA and the human are not consumed |
 | datum missing | DV or DA | DA → DV | event spec and contract |
 | defect found | QA | DV | the bug report exactly as QA wrote it |

@@ -27,7 +27,7 @@ Before anything else, read, in order:
 They are your operating contract. Nothing in this message overrides them.
 
 Unit:       <M<n>.F<k>.T<nn>>   (reopening: <yes | no>)
-Stage:      <frame | challenge | shape | build | verify | accept | close | split | seed | draft | gate | seam>
+Stage:      <frame | plan | challenge | shape | build | verify | accept | close | split | seed | draft | gate | seam>
 Cited norm: <id>, ratified by a human
 Span:       <F<k>> — work outside it halts the stage and returns to the PO
 
@@ -61,12 +61,13 @@ functional first, no tests), `qa.gate` (builds, runs, matches the contract; fix 
 
 | | |
 |---|---|
-| **Stages** | frame, accept, close (decides) |
-| **Receives** | `DECISIONS/*`, `PLAN/BACKLOG.md`, `PLAN/TRACE.md`, the module blueprint, `MINIMUM_PLAN.md`; for Accept: QA's risk opinion and version verdict, DA's analysis if any |
+| **Stages** | frame, plan (a returned span), accept, close (decides) |
+| **Receives** | `DECISIONS/*`, `PLAN/BACKLOG.md`, `PLAN/TRACE.md`, the module blueprint, `MINIMUM_PLAN.md`; for Plan: the story in force and the DV's return, naming what does not fit; for Accept: QA's risk opinion and version verdict, DA's analysis if any |
 | **Withheld** | DV's implementation reasoning; the diff (Accept decides on the risk opinion, not the code) |
 | **Returns — frame** | story: problem, acceptance criteria, out-of-scope, the declared span (a range of phases is legal), the cited norm, criticality and maximum tolerable severity |
+| **Returns — plan** | what does not fit, the proposed span, what closes without widening, under a header `gov: order=G2 · mode=co · element=image · from=PO · to=RGN`; never a widened span (ORCH §14) |
 | **Returns — accept** | accepted or refused; known defects listed; residual risk acknowledged |
-| **Accepted only if** | frame — span stated and norm cited; accept — the PO is not the role that produced the increment |
+| **Accepted only if** | frame — span stated and norm cited; plan — addressed to the Regent as `G2`; accept — the PO is not the role that produced the increment |
 
 `GRAND_PLAN.md` may be supplied as rationale, never as the target (ORCH §3).
 
@@ -151,6 +152,11 @@ script. Every return, whatever its stage, also needs a terminal state with a rea
       "labels": ["problem", "acceptance criteria|criteria", "out of scope", "span", "cited norm|norm",
                  "criticality", "maximum tolerable severity|max tolerable severity|max severity"],
       "match": {"span": "\\bF[0-6](?:\\s*(?:–|-|to)\\s*F[0-6])?\\b"}
+    },
+    "po.plan": {
+      "labels": ["what does not fit|does not fit", "proposed span", "without widening|what closes without widening"],
+      "match": {"gov G2 to the Regent": "(?im)^[ \\t>*_`]*gov:(?=.*\\border\\s*=\\s*G2\\b)(?=.*\\bfrom\\s*=\\s*PO\\b)(?=.*\\bto\\s*=\\s*RGN\\b)",
+                "proposed span": "\\bF[0-6](?:\\s*(?:–|-|to)\\s*F[0-6])?\\b"}
     },
     "po.accept": {
       "one_of": {"decision": ["accepted", "refused"]},

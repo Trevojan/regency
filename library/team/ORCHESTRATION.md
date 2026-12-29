@@ -316,6 +316,12 @@ without history, and data without history answers no question.
 stops the task and returns it to the PO, with no silent widening. Span violation
 is the main containment failure in agent-generated code.
 
+A returned span reaches the Regent as the PO's plan. The PO does not widen it: it
+writes what does not fit, the span it proposes, and what closes without widening,
+and sends that as a `G2` packet. The task is `blocked` until the Regent answers. A
+wider span is a new version of the story, opened by the Regent; the version in
+force is never edited in place.
+
 **5 · Gate (machine).** The four checks of section 13. Failure returns to the DV
 without consuming the attention of the QA or the human.
 
@@ -402,6 +408,7 @@ the two types what it should compute.
 | Self-acceptance | Whoever produced it closes its own task | Closing requires a different role |
 | Module contention | Two agents in the same contract vocabulary | One agent per module |
 | Silent widening | The exposed surface grows inside another commit | Manifest diff in every packet |
+| Span widened by the PO | A story's span grows with no new version | The PO sends its plan; the Regent opens the version |
 | Context leakage | An agent cites information it never received | Isolated contexts; treat as a containment bug |
 | Invented code | A typed identifier diverges from the tree | Identifiers derived from position |
 | Falsely closed step | Completed tasks counted as closure | Closing requires the gate, not just the tasks |
