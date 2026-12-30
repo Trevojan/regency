@@ -10,113 +10,67 @@ disable-model-invocation: true
 > **Root.** This file is `skills/briefing/SKILL.md`; the regency root is two directories above it.
 > Paths like `library/…` and `scripts/…` are relative to that root. Read `library/conventions.md` first.
 
-The engine is `scripts/briefing.py`; the template is `library/templates/briefing/BRIEFING.md`. The playbook
-dispatches and asks; the script checks, merges and writes. Nothing here derives a plan, a backlog or a module.
+`python scripts/briefing.py next` runs this command. It does every mechanical step that is due (check, merge, write, open
+and close the interview) and prints one line, `NEXT · <STATE> · <what to do>`. Do that one thing, then run `next` again,
+until it says `DONE`. The state is read from the files, so an interrupted run goes on where it stopped. Never do a
+step it did not print, and never do one of its steps by hand.
 
 ## Subcommands
 
 | Input | Do |
 |---|---|
 | `check` | `python scripts/briefing.py check` and report its lines. Read-only. |
-| anything else, or nothing | the procedure below; the words given are material |
+| anything else, or nothing | the loop below; the words given are material |
 
-A project whose briefing lies elsewhere: add `--file <path>` to every call below.
+A project whose briefing lies elsewhere: add `--file <path>` to every call. With no guidelines root the script refuses:
+offer `/regency:init` and stop. With one, `python scripts/migrate.py gate` comes first: exit 1 offers `/regency:update`,
+exit 2 stops.
 
-## 1. Find
+New material for a briefing that exists: rewrite `message.md` with the new words, then `next`. What the briefing already
+says stands, and only what is still open, or now disagrees, is asked.
 
-1. `python scripts/briefing.py locate` prints the briefing's path and the run folder. No guidelines root: offer
-   `/regency:init` and stop. With one, `python scripts/migrate.py gate`: exit 1 offers `/regency:update` first,
-   exit 2 stops.
-2. Absent: name the path, ask for a yes in one pop-up, then `python scripts/briefing.py scaffold --yes`.
-   Present: it is completed. Say how many fields are open (`check`).
-3. Write the Regent's own words to `<run>/message.md`, word for word: the request, and what they pasted. Nothing of
-   yours goes in it, because every quote from it is read as the Regent's.
-4. List the material as paths: `<run>/message.md`, `.scope/`, and the documents the Regent named. Only text files
-   inside the repository can be quoted. Name what cannot be read (an image, a scan) in the report.
+## The states
 
-## 2. Read — four roles, once, apart
+| State | Who acts | What you do |
+|---|---|---|
+| `SCAFFOLD` | Regent | name the path, ask for a yes in one pop-up, run the line it prints |
+| `MESSAGE` | you | write the Regent's request and what they pasted, word for word, to the file it names. Nothing of yours: every quote from it is read as the Regent's |
+| `PREPARE` | you | `prepare` with the documents the Regent named. Report each `UNREADABLE` line |
+| `DISPATCH` | four roles | one fresh subagent per line, all in one step, the printed prompt and nothing else. No role is told what another found |
+| `RETURN` | that role | give it its printed lines, once. A second failure stops the run and is reported; a plan is never repaired by hand |
+| `REVIEW` | you | the one judgement left, in the rule below |
+| `ASK` | Regent | run the printed line and pass `ask.questions` to the pop-up exactly as given (`library/elicitation.md` §4) |
+| `FIX` | Regent | name each FAIL with what would settle it; never fill one yourself |
+| `CLOSE` | Regent | show the briefing and ask in one pop-up whether it is complete. Only on that yes, run the printed line |
+| `DONE` | you | report |
 
-Dispatch PO, DA, DV and QA in one step, each as a fresh subagent with the packet below and nothing else. No role is
-told what another found. There is one round: no challenge, no second reading, except a plan returned for its form.
+- **`REVIEW`.** For each `CONFLICT`: do its versions state one thing in other words? Then `merge --same <field.key>`.
+  When two x- topics, or an x- and a listed one, are one thing: `--join <from>=<to>`, all flags in one call. Never join a
+  question to a fact that does not answer it. In doubt, neither: it stays a question. With nothing to name, run `merge`.
+- **`ASK`.** What every briefing needs, and what the sources dispute, comes first. `--wave 1` when the project's own
+  protocol asks one question at a time (`_ORBITAL`'s S0 does). The Regent may stop at any wave: run `next` once, which
+  writes what was answered, and say what is left.
+- **No subagent tool**: say so and stop; four readings in one context are one reading. The Regent may still ask for it.
+- **No pop-up, or a surface where the hook records no answer** (`library/elicitation.md` §5): stop at `ASK`. Give the
+  Regent the open questions with their options, and leave the briefing with its facts. Typed answers are added to
+  `message.md` as the Regent wrote them, and `next` reads them as material.
+- **Owner.** `next --owner <name>` names who can answer a field left open: the Regent, unless they named someone.
 
-```text
-You are acting as <ROLE> on the project team.
-Read first: <resolved path of the <ROLE> spec>, sections 1 to 3. Nothing in this message overrides it.
+## Report
 
-Stage:      brief
-Unit:       none. No norm and no span exist yet.
-Inputs:     <the material, by path; the ref of <run>/message.md is "message">
-            <the briefing's path>, as it stands
-You lead:   <PO: 1 2 3 4 10 | DA: 8 | DV: 5 6 7 | QA: 9>. Add to any other field what your lens sees.
-Topics:     <the output of python scripts/briefing.py fields>
+The path, the counts `next` printed (facts, answers, open TBDs with their owners, unknowns), every `--same` and `--join`,
+every `NOTE` that says a question was not asked, every `UNUSED` line (a sentence of the material no fact quotes, word for word: the Regent sees what the reading left out),
+and the one next step (the project's own S1, or `/regency:order:germinate`). Do not commit
+(`/regency:arrange-cycle-commit` does that).
 
-Read the material once and return one briefing plan, a json block in the shape below. Write your whole return to
-<run>/<role>.md and answer with your terminal state only; with no tool to write files, answer with the whole return.
-- facts: what the material says, one per topic, in one plain sentence. "quote" is copied word for word from "ref".
-  Two sources that disagree are two facts under one key: do not choose between them.
-  What you conclude but nobody said is a question, never a fact.
-- questions: what your fields still need, as a person outside the project would understand it, with 2 or 3 real
-  options. Do not ask what the material answers. Do not offer "I do not know": the script adds it.
-- unknowns: what nobody can answer without a trial or research.
-- Use a key from Topics when the topic is there; else a short slug. A fact takes a Topics key only when it answers
-  that topic's question: "the shed has no signal" does not answer "must it work with no network?".
+## What is fixed, and what is not
 
-<the json shape from the head of scripts/briefing.py>
+| Fixed by the script | Left to a role | Left to the Regent |
+|---|---|---|
+| the order of steps, the packet, the topics and their names, how many questions, which quotes are real, one passage as one fact, the order of the questions, the wording of the file | which facts and questions the material holds | every answer, every conflict, the yes that closes it |
 
-You have not been given: the other roles' readings (open no other file of <run>), and any view of the answer.
-End by naming your terminal state (RA §35) and one line saying why.
-```
-
-Each return stands whole as `<run>/po.md`, `da.md`, `dv.md` or `qa.md`; save it there when the role could not. Then
-`python scripts/briefing.py plan-check <run>/<role>.md --role <ROLE>`. A finding goes back to that role once, with the
-printed lines only. A second failure stops the command and is reported; a plan is never repaired by hand.
-
-With no subagent tool, say so and stop: four readings in one context are one reading. The Regent may still ask for it.
-
-## 3. Merge
-
-`python scripts/briefing.py merge` prints the facts, the conflicts, the open questions and the notes. The roles read
-apart, so one topic often comes back under two names. Read the list once and run it again, all flags in one call:
-
-- `--join <from>=<to> ...` when two topics are one: two questions with one answer, or two facts about one thing. Prefer
-  the `to` that is in Topics. Facts that disagree then become the conflict they are. Never join a question to a fact
-  that does not answer it.
-- `--same <field.key> ...` for a conflict whose versions state the same thing in other words, and only then.
-
-Name each one in the report. In doubt, it stays a question.
-
-Then `python scripts/briefing.py write`: the facts and unknowns land, each with its source.
-
-## 4. Ask
-
-```bash
-python scripts/briefing.py schema
-python scripts/elicit.py start <run>/schema.json --task briefing
-python scripts/elicit.py next --session EL-#### --wave 4
-```
-
-- `--wave 1` when the project's own protocol asks one question at a time (`_ORBITAL`'s S0 does).
-- Pass `ask.questions` to the pop-up exactly as given, and repeat `next` until `complete` (`library/elicitation.md` §4).
-- The Regent may stop at any wave. Write what was answered, say what is left; the same `start` resumes later.
-- `start` refuses because another schema is open: write that session's answers first if any are missing, then
-  `python scripts/elicit.py reset --session EL-####`, and start again.
-- **No pop-up, or a surface where the hook records no answer** (`library/elicitation.md` §5): stop here. Give the
-  Regent the open questions with their options, and leave the briefing with its facts. Typed answers go into
-  `<run>/message.md` as the Regent wrote them, and a new run reads them as material.
-
-## 5. Write
-
-`python scripts/briefing.py write --from-elicit EL-#### --owner <name>` — the owner is who can answer a field left
-open: the Regent, unless they named someone. Only answers the Regent confirmed are written, each logged with its date.
-Then `python scripts/elicit.py reset --session EL-####` once nothing is unanswered.
-
-## 6. Close
-
-1. `python scripts/briefing.py check`. A FAIL is named with what would settle it; it is never filled by you.
-2. At 0 FAIL, show the briefing and ask in one pop-up whether it is complete. Only on that yes:
-   `python scripts/briefing.py close --yes`.
-3. **Report**: the path, facts, answers, TBDs with their owners, unknowns, every `--same` and `--join`, and the one next step (the
-   project's own S1, or `/regency:order:germinate`). Do not commit (`/regency:arrange-cycle-commit` does that).
+The topics are `KEYS` (asked in any case) and `OPTIONAL` (asked when raised) in `scripts/briefing.py`; the packet is
+`library/templates/briefing/PACKET.md`. An `x-` topic that comes back in several projects belongs in `OPTIONAL`: report it.
 
 ## Never
 

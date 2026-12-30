@@ -161,7 +161,7 @@ says that the answers were not recorded.
 | Consumer | Schema | Reads back |
 |---|---|---|
 | `/regency:repository-analytics-triage` | `python scripts/analytics.py triage-schema [ids \| --pass AN-##]`: per live finding, the disposition, then the axis of a promotion or the reason of a trash | `analytics.py triage --from-elicit EL-####`: only `confirmed` answers from the Regent; it leaves the session open. Closing it once its `undecided` list comes back empty is a step of the triage playbook, which the agent runs: `elicit.py reset --session EL-####` |
-| `/regency:briefing` | `python scripts/briefing.py schema`: per open topic of the briefing, the options the leading role gave, two ways out (not known yet, nobody knows yet) and a typed answer; a conflict between sources offers its versions | `briefing.py write --from-elicit EL-####`: only `confirmed` answers from the Regent, each logged with its date |
+| `/regency:briefing` | `python scripts/briefing.py schema`: per open topic of the briefing, the options the leading role gave, two ways out (not known yet, nobody knows yet) and a typed answer; a conflict between sources offers each version by its source, or both | `briefing.py write --from-elicit EL-####`: only `confirmed` answers from the Regent, each logged with its date |
 
 A schema extension an agent discovers is checked and kept as proposed (`elicit.py propose <schema> --onto
 EL-####`): it never activates itself. A schema becomes active only as a file the Regent ratified, or as the output

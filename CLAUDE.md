@@ -124,7 +124,7 @@ project (`library/packs.md`) → this folder's `library/conventions.md` → a pl
 | `library/judge.md` | the Judge: the Regent's grants (where, how, scope, why), who grants, STALE and ratification, what protects the stores |
 | `library/ids.md` | every id prefix and its machine-checked grammar |
 | `library/templates/ux/` | the frontend-documentation scaffold `/regency:ux-init` copies to `<guidelines>/.ux/`: index, brief, foundations, tokens, patterns, views, components, accessibility, assets, samples, rules, changelog |
-| `library/templates/briefing/` | the eleven-field `BRIEFING.md` that `/regency:briefing` scaffolds and fills |
+| `library/templates/briefing/` | the eleven-field `BRIEFING.md` that `/regency:briefing` scaffolds and fills, and the packet its four roles read |
 | `library/rules/` | path-scoped copies of convention sections (UI text, `.guidelines` writing); installed to `~/.claude/rules/` by `scripts/install-rules.py` |
 | `library/maintaining.md` | verified Claude Code behaviour this folder depends on, test traps, and every machine-level piece with its source here |
 | `library/task-granulation.md` | the Regent's decomposition protocol: levels O4–O1, ids `M##.S##.T##`, one task = one file, phases F0–F6 |

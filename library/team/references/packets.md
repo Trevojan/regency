@@ -58,7 +58,7 @@ functional first, no tests), `qa.gate` (builds, runs, matches the contract; fix 
 `qa.seam` (where two spans meet). Their machine shapes are in §4.
 
 `/regency:briefing` adds one stage to all four roles, `brief`: the role reads the project's raw material apart from the
-others and returns one briefing plan, dispatched with the packet in `skills/briefing/SKILL.md`. It comes before any unit,
+others and returns one briefing plan, dispatched with the packet in `library/templates/briefing/PACKET.md`. It comes before any unit,
 norm or span exists.
 
 ### PO

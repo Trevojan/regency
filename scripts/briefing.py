@@ -3,17 +3,20 @@
 
 skills/briefing/SKILL.md. PO, DA, DV and QA read the same material apart and return a plan each; this script joins them,
 builds the question schema for the elicitation engine (library/elicitation.md) and writes the project's BRIEFING.md. It
-judges form, never merit: whether two wordings of one fact agree is said with --same, and recorded.
+judges form, never merit: whether two wordings of one fact agree is said with --same, and recorded. What can be decided
+without judgement is decided here, so two runs on one material differ only where the roles read differently: `next` does
+every mechanical step and prints the one thing a person or a role has to do.
 
 A plan is a role's return holding one ```json object:
   {"plan": "briefing", "role": "PO",
    "facts":     [{"field": 6, "key": "deadline", "text": "...", "ref": "message | <path>", "quote": "<verbatim>"}],
    "questions": [{"field": 6, "key": "availability", "ask": "...?", "options": [{"label": "...", "description": "..."}]}],
-   "unknowns":  [{"text": "...", "question": "...?", "who": "..."}]}
-  field 1-10, key a short slug naming the topic (KEYS lists the ones every briefing needs), 2 or 3 options. A fact's quote
+   "unknowns":  [{"text": "...", "question": "...?", "who": "..."}],
+   "conflicts": ["8.size"]}      topics whose facts in this plan cannot all be true; the key may be left out
+  field 1-10, key a topic of KEYS or OPTIONAL, else x-<slug> in a field the role leads; 2 or 3 options. A fact's quote
   must stand in the file its ref names: 'message' is <run>/message.md, the Regent's own words; a path is the repository's.
 
-Modes:  locate · scaffold --yes · plan-check FILE|- · merge [--same FIELD.KEY ...] [--join FROM=TO ...] · schema
+Modes:  next [--same ... --join ...] [--owner NAME] · prepare [PATH ...] · locate · scaffold --yes · plan-check FILE|- · merge [--same FIELD.KEY ...] [--join FROM=TO ...] · schema
         · write [--from-elicit EL-####] [--owner NAME] · close --yes · check · fields · --selftest
         (each takes --repo DIR, --file BRIEFING, --run DIR; the run folder is <virtual>/briefing, kept out of git)
 Exit 0 done · 1 refused, or a check that fails · 2 nothing to work on.
@@ -21,6 +24,8 @@ Pure standard library, Python 3.14+.
 """
 import argparse
 import contextlib
+import difflib
+import hashlib
 import io
 import json
 import re
@@ -36,6 +41,7 @@ import elicit  # noqa: E402  (the questions: asked through the engine, answered 
 import hook_wire as wire  # noqa: E402
 
 TEMPLATE = ROOT / "library" / "templates" / "briefing" / "BRIEFING.md"
+PACKET = TEMPLATE.with_name("PACKET.md")
 SCHEMA = "briefing"
 ROLES = ("PO", "DA", "DV", "QA")
 FIELDS = {1: "Problem", 2: "Actors and roles", 3: "How it is solved today", 4: "What solved looks like",
@@ -59,11 +65,40 @@ KEYS = [  # what every briefing answers or marks: asked by the script when no pl
      (("Kept for good", "no record is deleted"), ("Deleted on request", "a record goes when its owner asks"))),
     (7, "systems", "Which outside systems does it talk to, and which way does the data flow?",
      (("None", "it talks to no outside system"),)),
-    (8, "size", "About how many users and records, and how fast do they grow?",
+    (8, "size", "About how many records does it hold?",
+     (("Hundreds", "a list one person can read through"), ("Thousands", "found by searching"), ("More", "tens of thousands and up"))),
+    (8, "people", "How many people use it?",
      (("One person", "a single user"), ("A team", "tens of users"), ("Many", "hundreds of users or more"))),
     (9, "never-break", "What is worse broken than missing, and how is it proven?", ()),
     (10, "never-do", "What will it never do, though people may assume it does?", ()),
 ]
+OPTIONAL = [  # the topics briefings keep raising, under one name each: asked only when a role raises them (field, key, question)
+    (2, "may-do", "What may each kind of user see, change or delete?"),
+    (2, "recording", "Who enters each change, and when?"),
+    (3, "keep", "What works well today and must not be lost?"),
+    (3, "past-data", "What happens to the records that already exist?"),
+    (4, "functions", "What must it let people do in its first version?"),
+    (4, "rule", "When does a record reach the state the outcome speaks of (late, low, done)?"),
+    (5, "base", "Which existing code or product is it built on?"),
+    (5, "devices", "On which devices is it used, and by whom?"),
+    (6, "deadline", "By when must it be in use?"),
+    (6, "budget", "What may it cost, once and every month?"),
+    (6, "platform", "Which operating system or hosting must it run on?"),
+    (6, "stack", "Which languages, frameworks or tools are fixed?"),
+    (6, "upkeep", "Who looks after it once it runs, backups and updates included?"),
+    (7, "reports", "What must it hand to someone outside, and how often?"),
+    (7, "notices", "Whom does it contact by itself, and how?"),
+    (8, "volume", "How many records are added or changed on a busy day?"),
+    (8, "growth", "How fast do those numbers grow?"),
+    (8, "history", "What is kept about each change to a record, and for how long?"),
+    (8, "relations", "Which records belong to which others, one or many?"),
+    (9, "private", "What must some people never see, and how is it kept from them?"),
+    (10, "neighbours", "Which nearby task does it leave alone, for now or for good?"),
+]
+LISTED = {(n, k) for n, k, *_ in KEYS + OPTIONAL}
+HOME = {k: n for n, k in LISTED}
+MUST = {(n, k) for n, k, *_ in KEYS}
+QUESTIONS_MAX, EXTRA_FACTS, EXTRA_ASKS = 6, 3, 1  # per plan
 TBD_OPT = {"value": "tbd", "label": "I do not know yet", "description": "marked open, with an owner who can answer later"}
 PROOF_OPT = {"value": "proof", "label": "Nobody knows yet", "description": "moved to Unknowns: it needs a trial or research"}
 KEY = re.compile(r"[a-z][a-z0-9-]{1,23}")
@@ -103,6 +138,32 @@ def read_plan(text):
     return (found[0], None) if len(found) == 1 else (None, f"{len(found)} briefing plans in the return, one is needed")
 
 
+def quoted(held, quote):
+    """Where a quote stands in a text, both flattened and case aside: (start, end), or None."""
+    at = flat(held).lower().find(flat(quote).lower())
+    return (at, at + len(flat(quote))) if at >= 0 else None
+
+
+def overlap(a, b):
+    """Whether two sources are one passage: the same ref, and most of the shorter quote stands in the other."""
+    if a["ref"] != b["ref"]:
+        return False
+    x, y = (flat(s["quote"]).lower().strip(" .,;:") for s in (a, b))
+    if x in y or y in x:
+        return True
+    return difflib.SequenceMatcher(None, x, y, autojunk=False).find_longest_match().size >= 0.7 * min(len(x), len(y))
+
+
+def numbers(v):
+    return set(re.findall(r"\d+(?:[.,]\d+)*", v["text"]))
+
+
+def disputed(versions):
+    """Whether numbers prove what no role declared: two sources that each give figures, and share none."""
+    return any(numbers(a) and numbers(b) and not numbers(a) & numbers(b) and a["sources"][0]["ref"] != b["sources"][0]["ref"]
+               for i, a in enumerate(versions) for b in versions[i + 1:])
+
+
 def material(ref, repo, run):
     """The text a ref names, or None: 'message', or a file inside the repository."""
     if ref == "message":
@@ -127,7 +188,7 @@ def plan_problems(text, role=None, repo=None, run=None):
     def bad(where, msg):
         out.append((where, f"{where}: {msg}"))
 
-    for k in sorted(set(plan) - {"plan", "role", "facts", "questions", "unknowns"}):
+    for k in sorted(set(plan) - {"plan", "role", "facts", "questions", "unknowns", "conflicts"}):
         bad(k, "is not in the shape (no field for reasoning)")
     if plan.get("role") not in ROLES or (role and plan.get("role") != role.upper()):
         bad("role", f"is '{plan.get('role')}', wanted {role.upper() if role else 'one of ' + ', '.join(ROLES)}")
@@ -159,7 +220,23 @@ def plan_problems(text, role=None, repo=None, run=None):
             yield where, r
 
     seen = set()
+    def named(where, x, name, most):
+        """A topic of the list, or an x- one in a field the role leads."""
+        n, k = x["field"], x["key"]
+        if (n, k) in LISTED:
+            return
+        if not k.startswith("x-"):
+            bad(where, f"{tag(n, k)} is no topic: " + (f"it is {tag(HOME[k], k)}" if k in HOME else f"take one of the list, else x-{k}"))
+        elif LEAD[n] != plan.get("role"):
+            bad(where, f"{tag(n, k)}: an x- topic is for the role that leads the field ({LEAD[n]})")
+        else:
+            extra.setdefault(name, set()).add((n, k))
+            if len(extra[name]) > most:
+                bad(where, f"more than {most} x- {name}: keep those that change what is built")
+
+    extra = {}
     for where, f in rows("facts", {"field", "key", "text", "ref", "quote"}):
+        named(where, f, "facts", EXTRA_FACTS)
         quote = flat(f["quote"])
         if (f["field"], f["key"], f["ref"], quote.lower()) in seen:  # two sources that disagree are two facts under one key
             bad(where, f"{tag(f['field'], f['key'])} is stated twice from one quote")
@@ -170,13 +247,24 @@ def plan_problems(text, role=None, repo=None, run=None):
             held = material(f["ref"], repo, run)
             if held is None:
                 bad(where, f"no source '{f['ref']}': 'message', or a text file of the repository")
-            elif quote.lower() not in flat(held).lower():
+            elif quoted(held, quote) is None:
                 bad(where, f"the quote is not in '{f['ref']}'")
+    held_by = {}
+    for f in plan["facts"] if isinstance(plan.get("facts"), list) else []:
+        if isinstance(f, dict):
+            t = tag(f.get("field"), f.get("key"))
+            held_by[t] = held_by.get(t, 0) + 1
+    against = plan.get("conflicts", [])
+    if not isinstance(against, list) or not all(isinstance(t, str) and held_by.get(t, 0) > 1 for t in against):
+        bad("conflicts", "names topics (field.key) that hold two or more facts of this plan")
     asked = set()
     for where, q in rows("questions", {"field", "key", "ask", "options"}):
         if (q["field"], q["key"]) in asked:
             bad(where, f"{tag(q['field'], q['key'])} is asked twice in this plan")
         asked.add((q["field"], q["key"]))
+        named(where, q, "questions", EXTRA_ASKS)
+        if len(asked) == QUESTIONS_MAX + 1:
+            bad(where, f"more than {QUESTIONS_MAX} questions: keep those whose answer changes what is built")
         opts = q["options"]
         if not isinstance(opts, list) or not 2 <= len(opts) <= 3 or not all(
                 isinstance(o, dict) and set(o) == {"label", "description"}
@@ -313,6 +401,7 @@ def joined(plans, pairs, known):
     there = {tag(x["field"], x["key"]): (x["field"], x["key"]) for p in plans.values() for x in p["facts"] + p["questions"]}
     goal = {tag(n, k): (n, k) for n, k, *_ in KEYS} | there
     names = {}
+    renamed = lambda t: tag(*names[t]) if t in names else t
     for pair in pairs:
         a, eq, b = pair.partition("=")
         if not eq or a == b or a in names:
@@ -331,7 +420,8 @@ def joined(plans, pairs, known):
     def moved(x):
         n, k = names.get(tag(x["field"], x["key"]), (x["field"], x["key"]))
         return dict(x, field=n, key=k)
-    out = {r: dict(p, facts=[moved(f) for f in p["facts"]], questions=[moved(q) for q in p["questions"]]) for r, p in plans.items()}
+    out = {r: dict(p, facts=[moved(f) for f in p["facts"]], questions=[moved(q) for q in p["questions"]],
+                   conflicts=[renamed(t) for t in p.get("conflicts", [])]) for r, p in plans.items()}
     return out, [f"{a}: read as {tag(*b)} (--join)" for a, b in names.items()]
 
 
@@ -343,26 +433,36 @@ def merge(plans, text, same=(), join=()):
     for role, plan in plans.items():
         for f in plan["facts"]:
             by.setdefault((f["field"], f["key"]), []).append(dict(f, role=role))
+    for k, v in by.items():  # an x- fact read from a passage a listed topic, or an earlier x- one, already carries
+        for f in list(v) if k not in LISTED else ():
+            home = next((o for o in sorted(by, key=lambda o: (o not in LISTED, o)) if (o in LISTED or o < k)
+                         and any(overlap(f, g) for g in by[o])), None)
+            if home:
+                v.remove(f)
+                notes.append(f"{tag(*k)}: same passage as {tag(*home)}, left out: {flat(f['text'])}")
+    by = {k: v for k, v in by.items() if v}
     unused = set(same) - {tag(*k) for k in by}
     if unused:
         raise Refused("--same names no fact of these plans: " + ", ".join(sorted(unused)))
+    against = {t for p in plans.values() for t in p.get("conflicts", [])}
     settled = {k for k, v in keyed.items() if "[TBD" not in v}
     for (n, key), got in sorted(by.items()):
         t = tag(n, key)
-        got.sort(key=lambda f: rank(f["field"], f["role"]))
+        # the widest passage first, then the leading role's: a narrower reading of one passage adds nothing
+        got.sort(key=lambda f: (-len(flat(f["quote"])), rank(f["field"], f["role"])))
         versions = []
         for f in got:
             src = {"ref": f["ref"], "quote": flat(f["quote"])}
-            v = next((v for v in versions if flat(v["text"]).lower() == flat(f["text"]).lower()
-                      or src in v["sources"] or t in same), None)
-            if v is None:
-                versions.append({"text": flat(f["text"]), "sources": [src]})
-            elif src not in v["sources"]:
+            v = next((v for v in versions if any(overlap(src, s) for s in v["sources"])), None)
+            if v is None and (v := next((v for v in versions if flat(v["text"]).lower() == flat(f["text"]).lower() or t in same), None)):
                 v["sources"].append(src)
+            elif v is None:
+                versions.append({"text": flat(f["text"]), "sources": [src]})
         if t in same and len(got) > 1:
             notes.append(f"{t}: {len(got)} wordings read as one fact (--same)")
         if t in settled:
-            versions = [v for v in versions if v["text"].lower() not in keyed[t].lower()]
+            versions = [v for v in versions if v["text"].lower() not in keyed[t].lower()
+                        and not all(s["quote"].lower() in keyed[t].lower() for s in v["sources"])]
             if versions:
                 if t in logged:
                     notes.append(f"{t}: a plan says otherwise than the Regent answered; the answer stands")
@@ -370,8 +470,9 @@ def merge(plans, text, same=(), join=()):
                     versions = [{"text": keyed[t], "standing": True, "sources": []}] + versions
                     questions.append(conflict(n, key, versions))
             continue
-        if len(versions) == 1:
-            facts.append(dict(versions[0], field=n, key=key))
+        if len(versions) == 1 or not (t in against or disputed(versions)):  # what does not contradict adds up
+            facts.append({"text": " ".join(v["text"] if v["text"][-1] in ".!?" else v["text"] + "." for v in versions),
+                          "sources": [s for v in versions for s in v["sources"]], "field": n, "key": key})
         else:
             questions.append(conflict(n, key, versions))
     have = settled | {tag(f["field"], f["key"]) for f in facts} | {tag(q["field"], q["key"]) for q in questions}
@@ -379,20 +480,26 @@ def merge(plans, text, same=(), join=()):
     for role, plan in plans.items():
         for q in plan["questions"]:
             asked.setdefault((q["field"], q["key"]), []).append((rank(q["field"], role), q))
+    told = {tag(f["field"], f["key"]): sourced(f["text"], f["sources"]) for f in facts}
     for (n, key), got in sorted(asked.items()):
-        if tag(n, key) in have:
+        t, (lead, q) = tag(n, key), min(got, key=lambda x: x[0])
+        beside = told.get(t) or (keyed[t] if t in settled and t not in logged else None)
+        if t in have and (lead[0] or not beside):  # only the role that leads the field may ask past a fact
+            if not any(tag(x["field"], x["key"]) == t for x in questions):
+                notes.append(f"{t}: not asked, it is already answered: {flat(q['ask'])}")
             continue
-        q = min(got, key=lambda x: x[0])[1]
         opts = [{"value": f"o{i}", "label": flat(o["label"]), "description": flat(o["description"])}
                 for i, o in enumerate(q["options"], 1)]
-        questions.append({"field": n, "key": key, "ask": flat(q["ask"]), "options": opts})
+        questions.append({"field": n, "key": key, "ask": flat(q["ask"]), "options": opts} | ({"beside": beside} if beside else {}))
         have.add(tag(n, key))
     for n, key, ask, opts in KEYS:
         if tag(n, key) not in have and n not in prose:
             questions.append({"field": n, "key": key, "ask": ask, "options": [
                 {"value": f"o{i}", "label": a, "description": b} for i, (a, b) in enumerate(opts, 1)]})
     order = {(n, k): i for i, (n, k, *_) in enumerate(KEYS)}
-    questions.sort(key=lambda q: (q["field"], order.get((q["field"], q["key"]), 99), q["key"]))
+    # what every briefing needs and what the sources dispute come first: the Regent may stop at any wave
+    questions.sort(key=lambda q: ((q["field"], q["key"]) not in MUST and not apart(q), q["field"],
+                                  order.get((q["field"], q["key"]), 99), q["key"]))
     unknowns = {}
     for plan in plans.values():
         for u in plan["unknowns"]:
@@ -400,15 +507,33 @@ def merge(plans, text, same=(), join=()):
     return {"facts": facts, "questions": questions, "unknowns": list(unknowns.values()), "notes": notes}
 
 
+def label_of(v, taken):
+    """How a version is called: by where it stands, since the Regent knows the sources and not a letter."""
+    ref = v["sources"][0]["ref"] if v["sources"] else ""
+    name = "The briefing today" if not ref else "Your request" if ref == "message" else Path(ref).name[:40]
+    out, n = name, 2
+    while out in taken:
+        out, n = f"{name} ({n})", n + 1
+    return out
+
+
 def conflict(field, key, versions):
     if len(versions) > 4:
         raise Refused(f"{tag(field, key)}: {len(versions)} versions of one fact, a pop-up holds 4: check the key, or use --same")
-    opts = [{"value": f"v{i}", "label": f"Version {'ABCD'[i - 1]}", "text": v["text"], "sources": v["sources"],
-             "standing": v.get("standing", False),
-             "description": v["text"] + (f" (in {', '.join(dict.fromkeys(s['ref'] for s in v['sources']))})" if v["sources"]
-                                         else " (in the briefing today)")} for i, v in enumerate(versions, 1)]
-    return {"field": field, "key": key, "ask": f"The material disagrees on {key.replace('-', ' ')} ({FIELDS[field]}). Which holds?",
-            "options": opts}
+    opts = []
+    for i, v in enumerate(versions, 1):
+        opts.append({"value": f"v{i}", "label": label_of(v, {o["label"] for o in opts}), "text": v["text"], "sources": v["sources"],
+                     "standing": v.get("standing", False), "description": v["text"]})
+    if len(opts) == 2 and not any(o["standing"] for o in opts):
+        opts.append({"value": "both", "label": "Both hold", "text": " ".join(v["text"] for v in versions), "sources": [],
+                     "standing": False, "description": "they do not contradict each other; both are written"})
+    about = next((ask for n, k, ask, *_ in KEYS + OPTIONAL if (n, k) == (field, key)), key.replace("-", " "))
+    return {"field": field, "key": key, "ask": f"The sources say different things here. Which holds? ({about})", "options": opts}
+
+
+def apart(q):
+    """Whether a question is a conflict between versions, and not an open topic."""
+    return any("text" in o for o in q["options"])
 
 
 def schema_of(merged):
@@ -450,7 +575,8 @@ def answers(repo, sid):
     for qid, q in st["questions"].items():
         p = params.get(q["slot"])
         if q["status"] == "answered" and p and p["status"] == "confirmed" and p["provenance"].get("source") == "regent":
-            out[qid] = (p["value"], p["provenance"]["at"][:10])
+            ways = {flat(o["label"]).lower(): o["value"] for o in (TBD_OPT, PROOF_OPT)}  # typed where the pop-up had no room for it
+            out[qid] = (ways.get(flat(p["value"]).lower().rstrip("."), p["value"]), p["provenance"]["at"][:10])
     return out
 
 
@@ -538,8 +664,9 @@ def write(text, merged, said, owner):
             spoken = f"{o['label']}: {o['text']}"
             line = o["text"] if o["standing"] else f"{o['text']} (the Regent, {day})"
         else:
-            spoken = f"{o['label']}: {o['description']}" if o else value
+            spoken = f"{o['label']}: {o['description']}" if o else re.sub(r"(?i)\[(?=TBD)", "(", value)  # typed: no mark of ours
             line = f"{spoken} (the Regent, {day})"
+        line = f"{q['beside']} {line}" if q.get("beside") else line  # the fact stays, and the answer completes it
         text = put_log(put(text, q["field"], q["key"], line), day, t, q["ask"], spoken)
     return STATUS.sub(lambda m: m.group(1) + ("in interview" if m.group(2) in ("empty", "in interview", "complete") else m.group(2))
                       + m.group(3), text, count=1)
@@ -576,9 +703,97 @@ def merged_of(run):
     return json.loads(p.read_text(encoding="utf-8"))
 
 
+def fingerprint(*texts):
+    return hashlib.sha256("\0".join(texts).encode()).hexdigest()[:16]
+
+
+def refs_of(repo, run, named=()):
+    """The material as refs, and what cannot be read: the Regent's message, .scope/, and the paths named."""
+    if not flat(material("message", repo, run)):
+        raise Refused(f"no {(run / 'message.md').as_posix()}: write the Regent's own words there first, word for word")
+    refs, out = ["message"], []
+    for given in ([".scope"] if Path(repo, ".scope").is_dir() else []) + list(named):
+        p = Path(repo, given)
+        rel = wire.rel_posix(p, repo)
+        if rel is None or not p.exists():
+            raise Refused(f"'{given}' is no path inside the repository: copy it in first, or leave it out")
+        for f in sorted(x for x in p.rglob("*") if x.is_file()) if p.is_dir() else [p]:
+            ref = wire.rel_posix(f, repo)
+            if ref not in refs and ref not in out:
+                (refs if flat(material(ref, repo, run)) else out).append(ref)
+    return refs, out
+
+
+def prints(repo, run, refs):
+    return {r: fingerprint(material(r, repo, run) or "") for r in refs}
+
+
+def topics(role=None):
+    return [f"{tag(n, k)} · {LEAD[n]}{' · must' if (n, k) in MUST else ''} · {ask}"
+            for n, k, ask, *_ in sorted(KEYS + OPTIONAL, key=lambda t: (t[0], t[:2] not in MUST)) if role in (None, LEAD[n])]
+
+
+def prepare(repo, run, path, named=()):
+    """One packet per role from one template, and the material's fingerprints. Earlier plans move aside: none is merged again."""
+    refs, unread = refs_of(repo, run, named)
+    old = merged_of(run) if (run / "merged.json").is_file() else {}
+    if old.get("session") and not old.get("asked"):  # an interview cut short: its answers land before its session closes
+        save(path, write(held(path), old, answers(repo, old["session"]), "RGN"))
+        store = elicit.Store(repo)
+        try:
+            elicit.reset(store, old["session"])
+        finally:
+            store.close()
+    for name in [f"{r.lower()}.md" for r in ROLES] + ["merged.json", "schema.json"]:
+        if (run / name).is_file():
+            (run / "before").mkdir(exist_ok=True)
+            (run / name).replace(run / "before" / name)
+    where = lambda r: (run / "message.md" if r == "message" else Path(repo, r)).resolve().as_posix()
+    for role in ROLES:
+        text = PACKET.read_text(encoding="utf-8")
+        for k, v in {"ROLE": role, "SPEC": (ROOT / "library" / "team" / f"{role}.md").as_posix(), "BRIEFING": path.resolve().as_posix(),
+                     "INPUTS": "\n".join(f'  "{r}"  {where(r)}' for r in refs), "RETURN": (run / f"{role.lower()}.md").resolve().as_posix(),
+                     "LEADS": ", ".join(f"{n} {FIELDS[n]}" for n, r in LEAD.items() if r == role), "TOPICS": "\n".join(topics()),
+                     "QUESTIONS_MAX": str(QUESTIONS_MAX), "EXTRA_FACTS": str(EXTRA_FACTS), "EXTRA_ASKS": str(EXTRA_ASKS)}.items():
+            text = text.replace("{" + k + "}", v)
+        save(run / f"packet-{role.lower()}.md", text)
+    save(run / "material.json", json.dumps({"named": list(named), "refs": prints(repo, run, refs), "unreadable": unread}, indent=1) + "\n")
+    return refs, unread
+
+
+def prepared(repo, run):
+    """The material the plans were asked to read, or None when it was never prepared or has changed since."""
+    p = run / "material.json"
+    got = json.loads(p.read_text(encoding="utf-8")) if p.is_file() else None
+    return got if got and prints(repo, run, got["refs"]) == got["refs"] else None
+
+
+def unquoted(plans, repo, run, refs):
+    """[(ref, sentence)] no fact quotes, and {ref: count} for a long text: what the reading may have missed."""
+    out, many = [], {}
+    for ref in refs:
+        text = material(ref, repo, run) or ""
+        spans = [s for p in plans.values() for f in p["facts"] if f["ref"] == ref and (s := quoted(text, f["quote"]))]
+        whole, at, left = flat(text), 0, []
+        for part in (x for line in text.splitlines() for x in re.split(r"(?<=[.!?])\s+", flat(line))):
+            i = whole.find(part, at) if part else -1
+            if i < 0:
+                continue
+            at = i + len(part)
+            if len(re.findall(r"\w+", part)) > 2 and not part.startswith(("#", "|")) and not any(a < at and i < b for a, b in spans):
+                left.append(part)
+        if ref != "message" and len(left) > 15:
+            many[ref] = len(left)
+        else:
+            out += [(ref, x) for x in left]
+    return out, many
+
+
 def gather(repo, run):
     """The four plans in the run folder, each checked against its sources."""
     plans, bad = {}, []
+    if (run / "material.json").is_file() and prepared(repo, run) is None:
+        raise Refused("the material changed since the roles read it: prepare it again")
     for role in ROLES:
         p = run / f"{role.lower()}.md"
         if not p.is_file():
@@ -593,11 +808,103 @@ def gather(repo, run):
     return plans
 
 
+def digest(run):
+    return fingerprint(*[(run / f"{r.lower()}.md").read_text(encoding="utf-8") for r in ROLES])
+
+
+def merge_run(repo, run, path, same, join, reviewed):
+    """Merge what stands in the run folder, keep it, and return it with what the plans left unquoted."""
+    plans = gather(repo, run)
+    m = merge(plans, held(path), same, join)
+    got = prepared(repo, run)
+    left, many = unquoted(plans, repo, run, got["refs"] if got else ["message"])
+    m |= {"of": digest(run), "reviewed": reviewed or not any(apart(q) for q in m["questions"]),
+          "unused": [list(x) for x in left] + [[r, f"{n} sentences no fact quotes"] for r, n in many.items()]}
+    save(run / "merged.json", json.dumps(m, ensure_ascii=False, indent=1) + "\n")
+    return m
+
+
+def show(m):
+    for f in m["facts"]:
+        print(f"FACT · {tag(f['field'], f['key'])} · {f['text']}")
+    for q in m["questions"]:
+        print(f"{'CONFLICT' if apart(q) else 'ASK'} · {tag(q['field'], q['key'])} · {q['ask']}")
+        for o in q["options"] if apart(q) else []:
+            print(f"  {o['label']}: {o['description']}")
+    for n in m["notes"]:
+        print(f"NOTE · {n}")
+    for ref, part in m["unused"]:
+        print(f"UNUSED · {ref} · {part}")
+    print(f"merged: {len(m['facts'])} fact(s), {len(m['questions'])} question(s), {len(m['unknowns'])} unknown(s), {len(m['unused'])} unused")
+
+
+def step(repo, path, run, owner):
+    """Do every mechanical step that is due and return (state, what is left for a person or a role), one thing at a time.
+
+    The state is read from the files each time, so an interrupted run goes on where it stopped."""
+    here = f"python {Path(__file__).resolve().as_posix()}"
+    if not path.is_file():
+        return "SCAFFOLD", f"ask the Regent for a yes to create {path.as_posix()}, then: {here} scaffold --yes"
+    if not flat(material("message", repo, run)):
+        return "MESSAGE", f"write the Regent's request, word for word and nothing else, to {(run / 'message.md').as_posix()}"
+    if prepared(repo, run) is None:
+        return "PREPARE", f"{here} prepare <the documents the Regent named>   (.scope/ is taken by itself)"
+    missing = [r for r in ROLES if not (run / f"{r.lower()}.md").is_file()]
+    if missing:
+        return "DISPATCH", "one fresh subagent each, all in one step, with this prompt and nothing else:\n" + "\n".join(
+            f"  {r}: Follow the packet in {(run / f'packet-{r.lower()}.md').resolve().as_posix()} exactly; it is your whole input." for r in missing)
+    wrong = {r: got for r in ROLES if (got := plan_problems((run / f"{r.lower()}.md").read_text(encoding="utf-8"), r, repo, run))}
+    if wrong:
+        return "RETURN", "give each role its lines once, to correct its own file; a second failure stops the run:\n" + "\n".join(
+            f"  {r}: {m}" for r, got in wrong.items() for _, m in got)
+    m = merged_of(run) if (run / "merged.json").is_file() else {}
+    if m.get("of") != digest(run):
+        m = merge_run(repo, run, path, (), (), False)
+        show(m)
+    if not m["reviewed"]:
+        return "REVIEW", ("read each CONFLICT above once. Where its versions state one thing in other words, name it: "
+                          f"{here} merge --same <field.key> ...   Where none does: {here} merge")
+    text = held(path)
+    said = answers(repo, m["session"]) if m.get("session") and not m.get("asked") else {}
+    if not m.get("asked") and m.get("landed") != len(said):  # once: what the Regent edits afterwards is theirs
+        save(path, write(text, m, said, owner))
+        m["landed"] = len(said)
+        save(run / "merged.json", json.dumps(m, ensure_ascii=False, indent=1) + "\n")
+        print(f"written · {path.as_posix()} · {len(m['facts'])} fact(s), {len(said)} answer(s)")
+    if m["questions"] and not m.get("asked"):
+        store = elicit.Store(repo)
+        try:
+            if not m.get("session"):
+                schema = schema_of(m)
+                save(run / "schema.json", json.dumps(schema, ensure_ascii=False, indent=1) + "\n")
+                m["session"] = elicit.start(store, schema, SCHEMA)["session_id"]
+                save(run / "merged.json", json.dumps(m, ensure_ascii=False, indent=1) + "\n")
+            if len(said) < len(m["questions"]):
+                return "ASK", (f"{len(m['questions']) - len(said)} of {len(m['questions'])} questions open. Pass ask.questions of this to the "
+                               f"pop-up exactly as printed, then run next again:\n  python {(HERE / 'elicit.py').as_posix()} next "
+                               f"--session {m['session']} --wave 4")
+            elicit.reset(store, m["session"])
+        finally:
+            store.close()
+        m["asked"] = True
+        save(run / "merged.json", json.dumps(m, ensure_ascii=False, indent=1) + "\n")
+    text = held(path)
+    found = findings(text)
+    for level, msg in found:
+        print(f"{level} · {msg}")
+    if any(level == "FAIL" for level, _ in found):
+        return "FIX", "name each FAIL to the Regent with what would settle it; never fill one yourself"
+    status = STATUS.search(text)
+    if status and status.group(2) == "complete":
+        return "DONE", f"{path.as_posix()} holds and is complete"
+    return "CLOSE", f"show the briefing, ask the Regent whether it is complete, and only on a yes: {here} close --yes"
+
+
 def cli(argv):
     ap = argparse.ArgumentParser(prog="briefing.py", description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = {}
-    for name in ("locate", "scaffold", "plan-check", "merge", "schema", "write", "close", "check", "fields"):
+    for name in ("locate", "scaffold", "plan-check", "merge", "schema", "write", "close", "check", "fields", "next", "prepare"):
         p[name] = sub.add_parser(name)
         for opt in ("--repo", "--file", "--run"):
             p[name].add_argument(opt, default="." if opt == "--repo" else None)
@@ -606,15 +913,16 @@ def cli(argv):
     p["merge"].add_argument("--same", nargs="*", default=[])
     p["merge"].add_argument("--join", nargs="*", default=[], metavar="FROM=TO")
     p["write"].add_argument("--from-elicit")
-    p["write"].add_argument("--owner", default="RGN")
+    p["prepare"].add_argument("paths", nargs="*")
+    for name in ("write", "next"):
+        p[name].add_argument("--owner", default="RGN")
     for name in ("scaffold", "close"):
         p[name].add_argument("--yes", action="store_true")
     a = ap.parse_args(argv)
     repo = wire.repo_root(Path(a.repo).resolve())
     try:
         if a.cmd == "fields":
-            for n, key, ask, _ in KEYS:
-                print(wire.one_line(tag(n, key), LEAD[n], ask))
+            print("\n".join(topics()))
             return 0
         path = locate(repo, a.file)
         if a.cmd == "locate":
@@ -637,6 +945,15 @@ def cli(argv):
             print(f"briefing: {fails} fail, {len(found) - fails} warn -> {'does not hold' if fails else 'holds'}")
             return 1 if fails else 0
         run = run_folder(repo, a.run, create=True)
+        if a.cmd == "next":
+            state, what = step(repo, path, run, a.owner)
+            print(f"NEXT · {state} · {what}")
+            return 0
+        if a.cmd == "prepare":
+            refs, unread = prepare(repo, run, path, a.paths)
+            print("\n".join([f"READ · {r}" for r in refs] + [f"UNREADABLE · {r}" for r in unread]))
+            print(f"prepared: {len(refs)} source(s), {len(ROLES)} packets in {run.as_posix()}")
+            return 0
         if a.cmd == "plan-check":
             text = sys.stdin.read() if a.path == "-" else Path(a.path).read_text(encoding="utf-8")
             bad = plan_problems(text, a.role, repo, run)
@@ -645,19 +962,9 @@ def cli(argv):
             print(f"plan: {len(bad)} finding(s)")
             return 1 if bad else 0
         if a.cmd == "merge":
-            text = held(path) if path.is_file() else TEMPLATE.read_text(encoding="utf-8")
-            m = merge(gather(repo, run), text, a.same, a.join)
-            for f in m["facts"]:
-                print(f"FACT · {tag(f['field'], f['key'])} · {f['text']}")
-            save(run / "merged.json", json.dumps(m, ensure_ascii=False, indent=1) + "\n")
-            for q in m["questions"]:
-                kind = "CONFLICT" if any("text" in o for o in q["options"]) else "ASK"
-                print(wire.one_line(kind, tag(q["field"], q["key"]), q["ask"]))
-                for o in q["options"] if kind == "CONFLICT" else []:
-                    print(f"  {o['label']}: {o['description']}")
-            for n in m["notes"]:
-                print(f"NOTE {n}")
-            print(f"merged: {len(m['facts'])} fact(s), {len(m['questions'])} question(s), {len(m['unknowns'])} unknown(s)")
+            if (run / "merged.json").is_file() and merged_of(run).get("session"):
+                raise Refused("its questions are already being asked: finish them, or prepare again")
+            show(merge_run(repo, run, path, a.same, a.join, True))
             return 0
         if a.cmd == "schema":
             s = schema_of(merged_of(run))
@@ -703,13 +1010,110 @@ def fixture_plans():
     cost = "clerks lose two hours a day copying orders"
     return {
         "PO": plan("PO", [(1, "problem", "Clerks lose two hours a day copying orders.", "message", cost),
-                          (8, "size", "Forty clerks.", "message", "about forty clerks")],
+                          (8, "size", "40 clerks.", "message", "about forty clerks")],
                    [(4, "outcome", "Which step disappears first?", (("Copying", "no order is typed twice"), ("Filing", "no paper is kept")))]),
-        "DA": plan("DA", [(8, "size", "Sixty clerks and 300 orders a month.", "docs/notes.md", "sixty clerks, 300 orders a month")],
+        "DA": plan("DA", [(8, "size", "60 clerks and 300 orders a month.", "docs/notes.md", "sixty clerks, 300 orders a month")],
                    [], [("Peak load", "How many orders arrive in the busiest hour?", "the sales lead")]),
         "DV": plan("DV", [(1, "problem", "Orders are copied by hand.", "message", cost), (6, "stack", "It runs on .NET.", "docs/notes.md", "we only host .NET")],
                    [(6, "availability", "Does the depot lose its network?", (("Often", "it must work offline"), ("Rarely", "it may assume a network")))]),
         "QA": plan("QA", [], [(4, "outcome", "What proves it?", (("Time", "minutes per order"), ("Errors", "wrong orders")))])}
+
+
+def next_cases(tmp, refused):
+    """The run end to end: each state in turn, on a project with its material, and what only `next` holds."""
+    cases = []
+    repo = wire.build_fixture(tmp / "n")
+    (repo / "docs").mkdir(exist_ok=True)
+    note = repo / "docs" / "notes.md"
+    note.write_text("We only host .NET.\nSixty clerks,\n300 orders a month.\nThe depot floods in March.\n", encoding="utf-8")
+    (repo / "docs" / "scan.pdf").write_bytes(b"\xff\xfe\x00\x81")
+    path, run = locate(repo), run_folder(repo, create=True)
+
+    def go():
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            state, what = step(repo, path, run, "Ana")
+        return state, what, out.getvalue()
+
+    states = [go()[0]]
+    save(path, TEMPLATE.read_text(encoding="utf-8"))
+    states.append(go()[0])
+    cases.append(("no " in refused(prepare, repo, run, path), "prepare: without the Regent's words it stops"))
+    save(run / "message.md", "Our clerks lose two hours a day copying orders.\nThere are about forty clerks.\n")
+    states.append(go()[0])
+    refs, unread = prepare(repo, run, path, ["docs"])
+    packet = (run / "packet-da.md").read_text(encoding="utf-8")
+    cases.append((refs == ["message", ".scope/brief.txt", "docs/notes.md"] and unread == ["docs/scan.pdf"] and '"role": "DA"' in packet
+                  and not re.search(r"\{[A-Z_]+\}", packet) and "8.volume" in packet, f"prepare: one full packet per role; what cannot be read is named {refs} {unread}"))
+    states.append(go()[0])
+    texts = fixture_plans()
+    for role, text in texts.items():
+        save(run / f"{role.lower()}.md", text.replace('"outcome"', '"wins"') if role == "QA" else text)
+    state, what, _ = go()
+    states.append(state)
+    cases.append(("QA: questions[0]: 4.wins is no topic" in what, "next: a plan that does not hold goes back with its lines"))
+    save(run / "qa.md", texts["QA"])
+    state, what, out = go()
+    states.append(state)
+    cases.append(("UNUSED · docs/notes.md · The depot floods in March." in out, "merge: a sentence no fact quotes is shown"))
+    merge_run(repo, run, path, (), (), True)
+    state, what, _ = go()
+    states.append(state)
+    cases.append((states == ["SCAFFOLD", "MESSAGE", "PREPARE", "DISPATCH", "RETURN", "REVIEW", "ASK"] and "EL-0001" in what,
+                  f"next: each state in turn, read from the files {states}"))
+    m, store = merged_of(run), elicit.Store(repo)
+    ids = [q["id"] for q in schema_of(m)["questions"]]
+    elicit.record_answer(store, m["session"], ids[0], "Typed [TBD] words")
+    store.close()
+    _, what, out = go()
+    cases.append((f"{len(ids) - 1} of {len(ids)} questions open" in what and "1 answer(s)" in out and "Typed (TBD] words" in held(path),
+                  "next: an interview cut short lands its answers and goes on; a typed mark is no mark"))
+    store = elicit.Store(repo)
+    for i in ids[1:]:
+        elicit.record_answer(store, m["session"], i, "nobody knows yet." if i == "B08-size" else "Typed words")
+    store.close()
+    state, _, _ = go()
+    cases.append((state == "CLOSE" and "| Scale: size |" in held(path) and merged_of(run)["asked"], "next: all answered, it closes the session and waits for the yes"))
+    save(path, close(held(path), wire.today()))
+    before = held(path)
+    cases.append((go()[0] == "DONE" and held(path) == before, "next: a complete briefing stays as it is"))
+    note.write_text("Eighty clerks now.\n", encoding="utf-8")
+    cases.append((go()[0] == "PREPARE" and "changed since" in refused(gather, repo, run), "next: changed material is read again, never merged from old plans"))
+    prepare(repo, run, path, ["docs/notes.md"])
+    cases.append((not (run / "po.md").exists() and (run / "before" / "po.md").is_file() and go()[0] == "DISPATCH",
+                  "prepare: earlier plans move aside"))
+    plan = read_plan(texts["DV"])[0]
+    for label, x, want in (("a topic in another field", {"field": 6, "key": "size"}, "it is 8.size"),
+                           ("an x- topic in another role's field", {"field": 8, "key": "x-peak"}, "for the role that leads"),
+                           ("an unlisted topic", {"field": 6, "key": "colour"}, "else x-colour")):
+        got = plan_problems("```json\n" + json.dumps(plan | {"questions": [plan["questions"][0] | x]}) + "\n```", "DV")
+        cases.append((any(want in msg for _, msg in got), f"plan: {label} is refused {got[:1]}"))
+    fact = {"field": 6, "key": "stack", "text": "It runs on .NET.", "ref": "message", "quote": "we only host .NET here"}
+    twin = {"facts": [fact, fact | {"key": "x-host", "text": "Hosting is .NET.", "quote": "only host .NET"}], "questions": [], "unknowns": []}
+    m = merge({"DV": twin}, TEMPLATE.read_text(encoding="utf-8"))
+    cases.append(([f["key"] for f in m["facts"]] == ["stack"] and any("6.x-host: same passage as 6.stack" in n for n in m["notes"]),
+                  "merge: an x- fact from a passage already carried is left out, and said"))
+    ask = lambda n, k: {"field": n, "key": k, "ask": f"{k}, really?", "options": [{"label": x, "description": x} for x in "ab"]}
+    m = merge({"DV": {"facts": [fact], "questions": [ask(6, "stack")], "unknowns": []}, "QA": {"facts": [], "questions": [ask(6, "stack")], "unknowns": []}}, blank := TEMPLATE.read_text(encoding="utf-8"))
+    got = [q for q in m["questions"] if q["key"] == "stack"]
+    done = write(write(blank, m, {}, "Ana"), m, {"B06-stack": ("Only on .NET 10", "2026-01-02")}, "Ana")
+    cases.append((len(got) == 1 and 'only host .NET here") Only on .NET 10 (the Regent, 2026-01-02)' in done
+                  and write(done, m, {"B06-stack": ("Only on .NET 10", "2026-01-02")}, "Ana") == done
+                  and not any(q["key"] == "stack" for q in merge({"DV": {"facts": [fact], "questions": [ask(6, "stack")], "unknowns": []}}, done)["questions"]),
+                  "merge: the leading role asks past a fact, the answer completes its line, and it is not asked again"))
+    m = merge({"DV": {"facts": [fact], "questions": [], "unknowns": []}, "QA": {"facts": [], "questions": [ask(6, "stack")], "unknowns": []}}, blank)
+    cases.append((not any(q["key"] == "stack" for q in m["questions"]) and any("6.stack: not asked" in n for n in m["notes"]),
+                  "merge: another role's question a fact answers is left out, and said"))
+    twin["facts"][1]["key"] = "stack"
+    more = {"facts": [fact, fact | {"text": "The host is Linux.", "quote": "hosted on linux"}], "questions": [], "unknowns": []}
+    one = merge({"DV": more}, TEMPLATE.read_text(encoding="utf-8"))
+    two = merge({"DV": more | {"conflicts": ["6.stack"]}}, TEMPLATE.read_text(encoding="utf-8"))
+    cases.append((one["facts"][0]["text"] == "It runs on .NET. The host is Linux." and len(one["facts"][0]["sources"]) == 2
+                  and any(q["key"] == "stack" and apart(q) for q in two["questions"]),
+                  "merge: facts that add up are written together; what a role declares a conflict is asked"))
+    got = plan_problems("```json\n" + json.dumps(plan | {"conflicts": ["6.stack"]}) + "\n```", "DV")
+    cases.append((any("two or more facts" in msg for _, msg in got), "plan: a conflict needs two facts under its topic"))
+    cases.append((len(merge({"DV": twin}, TEMPLATE.read_text(encoding="utf-8"))["facts"]) == 1, "merge: two wordings of one passage are no conflict"))
+    return cases
 
 
 def selftest():
@@ -758,20 +1162,20 @@ def selftest():
             got = plan_problems(texts[role].replace(old, new), role, repo, run)
             cases.append((texts[role] != texts[role].replace(old, new) and any(want in m for _, m in got), f"plan: {label} is refused {got[:1]}"))
         two = json.loads(FENCE.search(texts["PO"]).group(1))
-        two["facts"].append(dict(two["facts"][1], text="Sixty clerks.", ref="docs/notes.md", quote="sixty clerks"))
+        two["facts"].append(dict(two["facts"][1], text="60 clerks.", ref="docs/notes.md", quote="sixty clerks"))
         both = "```json\n" + json.dumps(two) + "\n```"
-        two["facts"].append(dict(two["facts"][-1], text="60 clerks."))
+        two["facts"].append(dict(two["facts"][-1], text="Sixty clerks."))
         alone = merge({"PO": read_plan(both)[0]}, template)
-        cases.append((plan_problems(both, "PO", repo, run) == [] and any("disagrees on size" in q["ask"] for q in alone["questions"])
+        cases.append((plan_problems(both, "PO", repo, run) == [] and any(q["key"] == "size" and apart(q) for q in alone["questions"])
                       and any("twice from one quote" in m for _, m in plan_problems("```json\n" + json.dumps(two) + "\n```", "PO", repo, run)),
                       "plan: one role may state two sources that disagree; one quote twice is refused"))
         split = json.loads(json.dumps(two))
         split["facts"] = split["facts"][:-1]
-        split["facts"][-1]["key"] = "clerks"
+        split["facts"][-1]["key"] = "x-clerks"
         old = tag(split["facts"][1]["field"], split["facts"][1]["key"])
-        new = tag(split["facts"][-1]["field"], "clerks")
-        apart, one = merge({"PO": split}, template), merge({"PO": split}, template, (), [f"{new}={old}"])
-        cases.append((not any("disagrees" in q["ask"] for q in apart["questions"]) and any("disagrees" in q["ask"] for q in one["questions"])
+        new = tag(split["facts"][-1]["field"], "x-clerks")
+        two_names, one = merge({"PO": split}, template), merge({"PO": split}, template, (), [f"{new}={old}"])
+        cases.append((not any(apart(q) for q in two_names["questions"]) and any(apart(q) for q in one["questions"])
                       and any("(--join)" in n for n in one["notes"]), "merge: --join brings one topic under one name, so a hidden conflict is asked"))
         opts = [{"label": "a", "description": "b"}, {"label": "c", "description": "d"}]
         ask = lambda k: {"field": 4, "key": k, "ask": f"{k}?", "options": opts}
@@ -790,12 +1194,13 @@ def selftest():
         got = {tag(q["field"], q["key"]): q for q in m["questions"]}
         cases.append(([tag(f["field"], f["key"]) for f in m["facts"]] == ["1.problem", "6.stack"]
                       and m["facts"][0]["text"].startswith("Clerks lose"), "merge: one quote is one fact, in the lead role's words"))
-        cases.append((len(got["8.size"]["options"]) == 2 and "Version A" == got["8.size"]["options"][0]["label"]
-                      and got["8.size"]["options"][0]["text"].startswith("Sixty"), "merge: facts that disagree become a question, the lead's first"))
+        cases.append(([o["value"] for o in got["8.size"]["options"]] == ["v1", "v2", "both"] and "notes.md" == got["8.size"]["options"][0]["label"]
+                      and got["8.size"]["options"][0]["text"].startswith("60"), "merge: facts that disagree become a question, the lead's first"))
         cases.append((got["4.outcome"]["ask"] == "Which step disappears first?" and got["6.availability"]["ask"].startswith("Does the depot"),
                       "merge: a repeated question is asked once, in the lead's words, before the script's own"))
-        cases.append(([q["field"] for q in m["questions"]] == sorted(q["field"] for q in m["questions"])
-                      and {tag(n, k) for n, k, *_ in KEYS} <= set(got) | {"1.problem"}, "merge: what no plan covers is asked, in field order"))
+        late = [(n, k) in MUST or apart(q) for q in m["questions"] for n, k in [(q["field"], q["key"])]]
+        cases.append((late == sorted(late, reverse=True)
+                      and {tag(n, k) for n, k, *_ in KEYS} <= set(got) | {"1.problem"}, "merge: what no plan covers is asked, what every briefing needs first"))
         one = merge(plans, template, ["8.size"])
         cases.append((any(f["key"] == "size" and len(f["sources"]) == 2 for f in one["facts"]) and one["notes"] != []
                       and "names no fact" in refused(merge, plans, template, ["8.none"]), "merge: --same joins two wordings and says so"))
@@ -807,7 +1212,7 @@ def selftest():
                       and "copying orders\")" in first, "write: facts and unknowns land with their source; twice is the same"))
         store = elicit.Store(repo)
         sid = elicit.start(store, schema, "briefing")["session_id"]
-        say = {"B08-size": "Version B", "B06-availability": "Often", "B06-retention": "Ten years, " + "then archived " * 60,
+        say = {"B08-size": "Your request", "B06-availability": "Often", "B06-retention": "Ten years, " + "then archived " * 60,
                "B09-never-break": "I do not know yet", "B10-never-do": "Nobody knows yet"}
         for q in schema["questions"]:
             if q["id"] != "B05-shape":
@@ -819,7 +1224,7 @@ def selftest():
         cases.append(("B05-shape" not in said and "**shape:**" not in done, "write: an agent's proposal is no answer"))
         cases.append((write(done, m, said, "Ana") == done, "write: the answers written twice are the same document"))
         day = wire.today()
-        cases.append((f"- **size:** Forty clerks. (the Regent, {day})" in done and "[TBD — owner: Ana] What is worse" in done
+        cases.append((f"- **size:** 40 clerks. (the Regent, {day})" in done and "[TBD — owner: Ana] What is worse" in done
                       and "open, see field 11" in done and "Often: it must work offline" in done and "| Out of scope: never do |" in done,
                       "write: a version, an option, a TBD and an unknown each read as answered"))
         cases.append((len(log_rows(done)) == len(said) and "Typed \\| words" in done, "write: each answer is logged once"))
@@ -837,10 +1242,11 @@ def selftest():
         cases.append(("Our own prose.\n\n- **stack:**" in kept and kept.count("Words.") == 10
                       and "6.retention" not in {tag(q["field"], q["key"]) for q in merge(plans, mine)["questions"]},
                       "merge: a briefing written by hand keeps its prose and is only added to"))
-        changed = write(first.replace("It runs on .NET.", "It runs on Java."), m, {}, "Ana")
+        changed = write(put(first, 6, "stack", "It runs on Java. (source: `docs/old.md`: \"java only\")"), m, {}, "Ana")
         asks = {tag(q["field"], q["key"]): q for q in merge(plans, changed)["questions"]}
-        cases.append((asks["6.stack"]["options"][0]["standing"] and "in the briefing today" in asks["6.stack"]["options"][0]["description"],
+        cases.append((asks["6.stack"]["options"][0]["standing"] and asks["6.stack"]["options"][0]["label"] == "The briefing today",
                       "merge: a fact that disagrees with the briefing is a question"))
+        cases += next_cases(Path(tmp), refused)
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             codes = [cli([*c, "--repo", str(repo)]) for c in (["check"], ["scaffold", "--yes"], ["merge"], ["schema"], ["close"])]
         cases.append((codes == [1, 1, 0, 0, 1],
