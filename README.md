@@ -10,8 +10,8 @@
 <p align="center">
 <!-- regency:badges:begin -->
   <a href="#versioning"><img alt="version: 3.4" src="https://img.shields.io/badge/regency-3.4-00D7FF?style=flat-square&labelColor=000000"></a>
-  <a href="#api-surface"><img alt="commands: 74" src="https://img.shields.io/badge/commands-74-A66CFF?style=flat-square&labelColor=000000"></a>
-  <a href="#api-surface"><img alt="skills: 26" src="https://img.shields.io/badge/skills-26-8FD3FF?style=flat-square&labelColor=000000"></a>
+  <a href="#api-surface"><img alt="commands: 76" src="https://img.shields.io/badge/commands-76-A66CFF?style=flat-square&labelColor=000000"></a>
+  <a href="#api-surface"><img alt="skills: 27" src="https://img.shields.io/badge/skills-27-8FD3FF?style=flat-square&labelColor=000000"></a>
 <!-- regency:badges:end -->
   <a href="#requirements"><img alt="Claude Code 2.1.201 or later" src="https://img.shields.io/badge/Claude%20Code-%E2%89%A5%202.1.201-00D7FF?style=flat-square&labelColor=000000&logo=claude&logoColor=00D7FF"></a>
   <a href="#requirements"><img alt="Python 3.14 or later, standard library only" src="https://img.shields.io/badge/python-3.14%2B%20%C2%B7%20stdlib-0B7A3E?style=flat-square&labelColor=000000&logo=python&logoColor=8FD3FF"></a>
@@ -223,6 +223,7 @@ Every command, generated from `library/registry.json`; each name links to its pl
 | [`/regency:scribe`](skills/scribe/SKILL.md) | Call suba-scribe to write a text for the caller. | — |
 | [`/regency:order`](skills/order/SKILL.md) | Fill and emit one of the four standard Orders from its template, as a numbered, immutable contract in the project. | `germinate` `handoff` `dispatch` `resume` `lazy` |
 | [`/regency:init`](skills/init/SKILL.md) | Scaffold the .guidelines/ structure, CLAUDE.md and README in a project. | — |
+| [`/regency:briefing`](skills/briefing/SKILL.md) | One BRIEFING.md with eleven sourced fields. | `check` |
 | [`/regency:ux-init`](skills/ux-init/SKILL.md) | Scaffold the project's complete frontend documentation into the .ux/ folder of the guidelines root. | — |
 | [`/regency:update`](skills/update/SKILL.md) | Bring a project to the installed regency. | `plan` `check` |
 | [`/regency:latest`](skills/latest/SKILL.md) | Bring this machine's installed regency to the newest GitHub release, never to a branch or a working tree. | `check` |

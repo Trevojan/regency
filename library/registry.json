@@ -198,6 +198,19 @@
       "args": "[target directory]"
     },
     {
+      "id": "briefing",
+      "skill": "briefing",
+      "summary": "One BRIEFING.md with eleven sourced fields: PO, DA, DV and QA each read the raw material once, apart, a script merges their plans, and the Regent answers in pop-ups only what is still open. Completes an existing briefing, never overwrites it.",
+      "args": "[material]",
+      "subs": [
+        {
+          "id": "check",
+          "summary": "Read a briefing by field number: empty fields, lines with no source, TBDs with no owner. Changes nothing.",
+          "args": ""
+        }
+      ]
+    },
+    {
       "id": "ux-init",
       "skill": "ux-init",
       "summary": "Scaffold the project's complete frontend documentation into the .ux/ folder of the guidelines root (brief, foundations, tokens, patterns, views, components, accessibility, assets, samples, UX-UI rules, changelog; a README per folder), fill the brief with the Regent, then one folder per view and component. Never overwrites.",

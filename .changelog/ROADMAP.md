@@ -18,7 +18,7 @@ The whole cycle the harness aims to run, step by step, each pausing where the Re
 | 1 | Scaffold a project's guidelines | `/regency:init` | built |
 | 2 | The Regent feeds `.scope/` (raw material, read-only for agents) | convention, `hook-acts-guard.py` | built |
 | 3 | Grow the path to a goal as a tree | `/regency:order:germinate` | built |
-| 4 | One normalised Briefing from every role's plan, with question waves | `/regency:briefing` | open |
+| 4 | One normalised Briefing from every role's plan, with question waves | `/regency:briefing`, `scripts/briefing.py` | built on `cloud` 2026-12-30, in review |
 | 5 | Break the solution down, O4 → O1, phases F0–F6 | `library/task-granulation.md` (doctrine, no command) | partial |
 | 6 | The entry index and lineage a returning agent reads first | `shortcuts.py`, `vp.py`, `idx.py`, `/regency:virtualpath` | built |
 | 7 | The team pass: frame, build, gate, verify, review packet | `/regency:team`, `/regency:proceed`, speed modes | built |

@@ -23,7 +23,7 @@ None found → the project has no guidelines. Say so, continue with the library 
 | Project state | `.plan/RESUMING.md` | `PLAN/CHECKLIST.md`, `PLAN/TRACE.md` |
 | Plan documents | `.plan/` (`GRAND_PLAN`, `MINIMUM_PLAN`, `LADDER_PLAN_PART_<n>`, `CHECKLIST`, `GATE_*`, `BACKLOG`) | `PLAN/` (`GRAND_PLAN`, `MINIMUM_PLAN`, `LADDER_PLAN_M_<n>`, `CHECKLIST`, `GATE_*`, `BACKLOG`) |
 | Norms | `.decisions/` (`DECISIONS`, `ARCHITECTURE`, `BUSINESS_RULES`, `TESTS`, `DEPENDENCIES`) | `DECISIONS/` (same names) |
-| Facts | `.sources/` (`DATA_MODEL`, `API_ENDPOINTS`, `AGENTS`) | `SOURCES/` (`BRIEFING`, `DATA_MODEL`, `API_SURFACE`) |
+| Facts | `.sources/` (`BRIEFING`, by `/regency:briefing`; `DATA_MODEL`, `API_ENDPOINTS`, `AGENTS`) | `SOURCES/` (`BRIEFING`, `DATA_MODEL`, `API_SURFACE`) |
 | Prohibitions | `.constraints/README.md` | inside `DECISIONS/` |
 | Orders | `.orders/` (`ORD-####`) | — |
 | Changelog | `.changelog/` | `SOURCES/CHANGELOG.md` |
