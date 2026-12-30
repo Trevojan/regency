@@ -57,7 +57,7 @@ FENCE = re.compile(r"^\s*```")
 TOP = re.compile(r"^([A-Za-z_][\w-]*):[ \t]*(.*)$")
 CHILD = re.compile(r"^([ \t]+)([A-Za-z_][\w-]*):[ \t]*(.*)$")
 PLACEHOLDER = re.compile(r"^<[^<>]+>$")
-CHECKS = {"labels", "match", "one_of", "yaml", "filled", "absent", "approved_needs"}
+CHECKS = {"labels", "match", "one_of", "yaml", "filled", "absent", "approved_needs", "briefing_plan"}
 SUBSET = {"type", "enum", "const", "pattern", "minLength", "maxLength", "minimum", "maximum", "items", "minItems",
           "maxItems", "properties", "required", "additionalProperties", "minProperties", "anyOf", "$ref", "$defs",
           "description", "examples", "$id"}
@@ -249,6 +249,9 @@ def check_stage(text, shape, states):
     needs = shape.get("approved_needs")
     if needs and has_word(text, "approved") and needs.lower() not in text.lower():
         found.append(("approved", f"'approved' without '{needs}'"))
+    if shape.get("briefing_plan"):
+        import briefing  # only this stage reads a plan, and the hooks load this module on every return
+        found += [(slug(where), why) for where, why in briefing.plan_problems(text, shape["briefing_plan"])]
     return found + terminal(text, states)
 
 
@@ -813,6 +816,14 @@ def selftest():
                                      states)) == {"proposed-span"}, "stage: a plan with no proposed span is refused"))
     cases.append(("proposed-span" in fields(check_stage(plan.replace("**Proposed span** | F1–F4", "**Proposed span** | "), st["po.plan"],
                                                         states)), "stage: a proposed span left empty is refused, though the ask names one"))
+
+    import briefing
+    for role, plan in briefing.fixture_plans().items():
+        shape = st[f"{role.lower()}.brief"]
+        cases.append((check_stage(plan + "SUCCESS every field read", shape, states) == [], f"stage: a sound {role} briefing plan passes"))
+        cases.append((check_stage("Read.\nSUCCESS", shape, states) != [], f"stage: a {role} brief with no plan is refused"))
+    unsourced = briefing.fixture_plans()["PO"].replace("about forty clerks", "") + "SUCCESS read"
+    cases.append(("facts-1" in fields(check_stage(unsourced, st["po.brief"], states)), "stage: a plan with an unsourced fact is refused"))
 
     # ---- the schema subset
     env = envelope_schema()

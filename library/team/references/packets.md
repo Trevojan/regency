@@ -27,7 +27,7 @@ Before anything else, read, in order:
 They are your operating contract. Nothing in this message overrides them.
 
 Unit:       <M<n>.F<k>.T<nn>>   (reopening: <yes | no>)
-Stage:      <frame | plan | challenge | shape | build | verify | accept | close | split | seed | draft | gate | seam>
+Stage:      <frame | plan | challenge | shape | build | verify | accept | close | split | seed | draft | gate | seam | brief>
 Cited norm: <id>, ratified by a human
 Span:       <F<k>> — work outside it halts the stage and returns to the PO
 
@@ -56,6 +56,10 @@ The speed modes (`library/team/SPEED_MODES.md`) add five stages, each dispatched
 `po.split` (two disjoint spans), `qa.seed` (contract and task cards, no code), `dv.draft` (one task,
 functional first, no tests), `qa.gate` (builds, runs, matches the contract; fix notes; accepts nothing) and
 `qa.seam` (where two spans meet). Their machine shapes are in §4.
+
+`/regency:briefing` adds one stage to all four roles, `brief`: the role reads the project's raw material apart from the
+others and returns one briefing plan, dispatched with the packet in `skills/briefing/SKILL.md`. It comes before any unit,
+norm or span exists.
 
 ### PO
 
@@ -143,6 +147,7 @@ script. Every return, whatever its stage, also needs a terminal state with a rea
 | `filled` | the value is neither empty nor an unfilled `<placeholder>` |
 | `absent` | the block does not appear (it must not leave the role) |
 | `approved_needs` | "approved" never appears without this phrase |
+| `briefing_plan` | the return holds this role's one briefing plan, sound in form (`scripts/briefing.py plan-check` also looks each quote up) |
 
 ```json
 {
@@ -198,7 +203,11 @@ script. Every return, whatever its stage, also needs a terminal state with a rea
     },
     "qa.seam": {
       "labels": ["seam", "findings", "not covered|what was not covered"]
-    }
+    },
+    "po.brief": {"briefing_plan": "PO"},
+    "da.brief": {"briefing_plan": "DA"},
+    "dv.brief": {"briefing_plan": "DV"},
+    "qa.brief": {"briefing_plan": "QA"}
   }
 }
 ```
