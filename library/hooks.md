@@ -56,12 +56,15 @@ journal, which records and never blocks. Doctor fails if a `Stop` hook appears.
 The Regent pushes `main` (conventions §4). Two guards hold that, and together they stop an agent that forgets; neither
 stops one set on evading them with the Regent's credentials (the Regent, 2026-11-06).
 
-`guard-push.py` reads the command's text before it runs and answers at once: denied, unless a `push` grant of the Regent's
-names the branch (`library/judge.md` §2). A grant never covers deleting it, `--all`, `--mirror` or a `+` refspec, and a
-failed lookup reads as no grant. Flags and branches are read as git reads them: a unique prefix (`--del`), a short cluster
-(`-fd`), `heads/main`; `--no-verify` asks. 143-case table, one case of which reads it against a real bash. It fires when
-Claude Code's `if: git *` matches, which `cd x && git push` and `bash -c "git push"` did in a live session, and it reads
-text, so a chain that changes branch first, an alias or what a substitution prints go past it.
+`guard-push.py` reads the command's text before it runs and answers at once: denied, unless a `push` grant of the
+Regent's names the branch (`library/judge.md` §2). A grant never covers deleting it, `--all`, `--mirror` or a `+`
+refspec, and a failed lookup reads as no grant. Flags and branches are read as git reads them: a unique prefix
+(`--del`), a short cluster (`-fd`), `heads/main`; `--no-verify` asks. A git alias is read as what it stands for, set
+on the line or known to git where the command runs; both shell guards read it so, a force or a `reset --hard` behind
+one included. 165-case table, one case of which reads it against a real bash. It fires when Claude Code's `if: git *`
+matches, which `cd x && git push` and `bash -c "git push"` did in a live session, and it reads text, so a chain that
+changes branch first, a shell alias, a git alias given through `GIT_CONFIG_*`, or what a substitution prints go past
+it.
 
 `hook-refs.py` stands behind it, on git's own `pre-push` event, which is told the refs being sent once all of that is
 resolved. It lives in the repository, nothing machine-wide (the Regent, 2026-11-06): `SessionStart` writes

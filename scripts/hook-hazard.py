@@ -26,7 +26,7 @@ PreToolUse   classify every command segment:
              on or in that .git is a place of its own (git clean never). A grant opens only what this reader can place:
              a path or a folder no script can know ("$d", $( ), GIT_DIR, xargs) is covered by no grant, '**' included.
 
-It reads text, so what it does not read it does not ask about: an alias, a script, a word a substitution prints.
+It reads text, so what it does not read it does not ask about: a shell alias, a script, a word a substitution prints.
 
 A pass is the work between two messages of the Regent. hook-verbs.py records, at each message, the
 cloud commands the Regent quoted (in backticks, a code block, or on a line of their own); only those
@@ -900,15 +900,30 @@ def after_cd(w, text, here, physical):
     return None if there is None or cd_unsure(text, target, there) else there
 
 
+def through_alias(w, here, root, aliases):
+    """A git command, a sudo's too, with its alias read as what it stands for (guard_push.unaliased): (its words, None, None),
+    or, for one a '!' hands to a shell, (its words, that text, the top of the work tree it runs in)."""
+    run = words(w[1:]) if w and name(w[0]) in ("sudo", "doas") else w
+    if not run or name(run[0]) != "git":
+        return w, None, None
+    where = git_folder(run[1:], here)
+    aliases.update(guard_push.line_aliases(run[1:])[1])
+    args, text = guard_push.unaliased(run[1:], str(where or here or root or "."), aliases)
+    if text is None:
+        return w[:len(w) - len(run) + 1] + args, None, None
+    return w, text, wire.repo_root(where) if where else None
+
+
 def acts(command, cwd, depth=0, root=None, deadline=None, physical=False, makes=True, line=None, made=None,
-         raised=False):
+         raised=False, aliases=None):
     """Every finding with the paths it names: [(kind, label, paths)], nested shells included. A 'cd' moves where the later
     segments of the chain resolve their paths, as bash moves (moved): logically, until the line turns physical mode on
     (shell_mode), and a line this reader cannot place leaves a None for no grant to cover. makes: read a make as
     make_acts does (False: a line make itself ran under -n, whose own output follows; or findings(), which runs nothing).
     line: the whole line a nested shell's text came from, which a make reads for what could change its Makefile first. made:
-    the links and moves the line has made so far (made_by), nested shells' among them; raised: the text runs under a sudo."""
-    out, here, made = [], Path(cwd) if cwd else None, [] if made is None else made
+    the links and moves the line has made so far (made_by), nested shells' among them; raised: the text runs under a sudo.
+    aliases: the git aliases the line has set so far; a git alias is read as what it stands for (guard_push.unaliased)."""
+    out, here, made, aliases = [], Path(cwd) if cwd else None, [] if made is None else made, {} if aliases is None else aliases
     root = root or here
     text = re.sub(r"\\\r?\n", " ", guard_push.data_only(command))
     line = text if line is None else line
@@ -921,12 +936,12 @@ def acts(command, cwd, depth=0, root=None, deadline=None, physical=False, makes=
         started = shell and (inherits or shell_mode(w[1:], False, started=True))
         lifted = raised or any(name(t) in RAISES for t in seg)
         for t in guard_push.fed_texts(segs, at) if depth < 3 else []:  # echo 'rm -rf x' | bash (N21)
-            out += acts(t, here, depth + 1, root, deadline, started, makes, line, made, lifted)
+            out += acts(t, here, depth + 1, root, deadline, started, makes, line, made, lifted, aliases)
         if depth < 3 and w and any(name(t) == "eval" for t in seg[:len(seg) - len(w)]):
             joined = " ".join(w)  # eval joins its words and runs them as a line: an operator it quoted separates (N23)
             for t in dict.fromkeys((joined, guard_push.unescaped(joined))):
                 if len(guard_push.segments(t)) > 1:  # with no operator in it, the words below are that line
-                    out += acts(t, here, depth + 1, root, deadline, physical, makes, line, made, raised)
+                    out += acts(t, here, depth + 1, root, deadline, physical, makes, line, made, raised, aliases)
             for inner in guard_push.segments(joined):  # and it runs in this shell: a set in it stays set (N17), a cd too
                 physical = line_mode(inner, physical, text) if name(inner[0]) in ("set", "shopt") else physical
                 run = words(inner)
@@ -934,7 +949,7 @@ def acts(command, cwd, depth=0, root=None, deadline=None, physical=False, makes=
                     here = after_cd(run, f"{text}\n{joined}", here, physical)
         if depth < 3 and any(name(t) in TEXT_RUNNERS for t in seg[:1] + w[:1] + seg[:len(seg) - len(w)]):
             for t in shell_texts(seg):  # `bash -c make`: one word is a command too (D7), after a '--' too (N3)
-                out += acts(t, here, depth + 1, root, deadline, started, makes, line, made, lifted)
+                out += acts(t, here, depth + 1, root, deadline, started, makes, line, made, lifted, aliases)
         physical = physical or (started and "<<" in text)  # the heredoc it is fed is read below, line by line
         if w and name(w[0]) in ("set", "shopt"):
             physical = line_mode(w, physical, text)
@@ -942,10 +957,15 @@ def acts(command, cwd, depth=0, root=None, deadline=None, physical=False, makes=
         if w and name(w[0]) in CD_COMMANDS:
             here = after_cd(w, text, here, physical)
             continue
+        before = seg[:len(seg) - len(w)]
+        w, shelled, where = through_alias(w, here, root, aliases)
+        if shelled is not None and depth < 3:
+            out += acts(shelled, where, depth + 1, root, deadline, False, makes, line, made, lifted, aliases) \
+                or ([("install", f"{name(w[0])} git", None)] if name(w[0]) != "git" else [])  # as any other sudo asks
+            continue
         each = foreach_text(w[1:]) if depth < 3 and w and name(w[0]) == "git" else None
         if each:  # in every submodule: a repository of its own, which no grant of this one covers
-            out += acts(each, None, depth + 1, root, deadline, False, makes, line, made, raised)
-        before = seg[:len(seg) - len(w)]
+            out += acts(each, None, depth + 1, root, deadline, False, makes, line, made, raised, aliases)
         blind = unplaced or any(name(t) in PLACES_NOTHING or t.split("=")[0] in ("-C", "--chdir") for t in before)
         run = words(w[1:]) if w and name(w[0]) in ("sudo", "doas") else w
         if run and name(run[0]) in ("ln", "mv"):
@@ -2168,6 +2188,7 @@ def selftest():
         cases += place_cases(tmp, ev, verdict, reason)
         cases += made_cases(tmp, ev, verdict, reason)
         cases += runner_cases(tmp, ev, verdict)
+        cases += alias_cases(tmp, ev, verdict)
         cases += segments_comments_cases(tmp, ev, verdict, reason)
         return wire.check(cases)
 
@@ -2663,6 +2684,30 @@ def runner_cases(tmp, ev, verdict):
     (w / "Makefile").write_text("hello: ; @echo changed\n", encoding="utf-8")
     reads(("timeout 60 make hello", "stdbuf -oL make hello", "setsid make hello", "watch -n1 make hello",
            "find . -exec timeout 5 make hello \\;"), "ask", "a make on a STALE Makefile behind it asks")
+    return cases
+
+
+def alias_cases(tmp, ev, verdict):
+    """guards-followups R3: a git alias is read as what it stands for, from the line or from git's own configuration."""
+    root = Path(tmp) / "aliased"
+    (root / "sub").mkdir(parents=True)
+    guard_push.run_git(str(root), "init", "-q")
+    for key, value in (("pf", "push --force"), ("wipe", "reset --hard"), ("sh", "!rm -rf"), ("deep", "wipe"), ("st", "status"),
+                       ("away", "!cd .. && rm -rf"), ("say", "!echo hi"), ("status", "reset --hard")):
+        guard_push.run_git(str(root), "config", f"alias.{key}", value)
+    judge.record(ev("x", "", sid="al"), root, "discard ** -- this repository", "Regent: message")
+    judge.record(ev("x", "", sid="al"), root, "delete sub/** -- one folder", "Regent: message")
+    cases = []
+    for sid, want, cmds in (
+            ("an", "ask", ("git pf", "git PF origin x", "git wipe", "git deep", "git sh sub", "sudo git pf", "cd sub && git pf", "bash -c 'git pf'",
+                           "git -C sub wipe", "git -c alias.z='push -f' z", "git config alias.z 'push -f' && git z",
+                           "git config alias.z '!git push' && git z --force", "timeout 5 git pf", "sudo git say")),
+            ("an", "allow", ("git st", "git say", "git status", "git nothere", "git log pf", "git config alias.z 'push -f'", "git config --get alias.pf")),
+            ("al", "allow", ("git wipe", "git sh sub/x", "cd sub && git sh sub/x")),
+            ("al", "ask", ("git pf", "git sh other", "git away sub/x"))):
+        for cmd in cmds:
+            got = verdict(respond(ev("PreToolUse", cmd, sid=sid, cwd=root)))
+            cases.append((got == want, f"R3 a git alias read as what it stands for -> {want}: {cmd!r} ({sid})"))
     return cases
 
 

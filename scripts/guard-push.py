@@ -27,8 +27,11 @@ what that filter lets through, so no row of the table says a given form gets thi
 Quotes, comments, backslashes, line continuations and a $( ) inside "..." are read as bash reads them (segments()).
 A shell that takes its commands from its input has what the line prints for it read (fed_texts()).
 What it does NOT read: a chain that changes branch first, revisions with braces (HEAD@{1}), redirects glued to a word, what a
-substitution prints, git aliases (`git p`), scripts that push internally, `gh pr merge`, a push that configuration
-widens (`push.default=matching`, `remote.<name>.mirror`).
+substitution prints, scripts that push internally, `gh pr merge`, a push that configuration widens
+(`push.default=matching`, `remote.<name>.mirror`).
+A git alias (`git pf`) is read as what it stands for, from the line (-c, or a git config before it) or from git's own
+configuration where the command runs (unaliased()). Not read: one defined through GIT_CONFIG_* or --config-env on the line,
+and, in this guard alone, one only a repository entered by a cd defines.
 hook-refs.py stands behind it, on the refs git really sends (library/hooks.md §2).
 A missing/broken script FAILS OPEN in Claude Code, so run --selftest after moving this folder.
 
@@ -37,6 +40,7 @@ Pure standard library, Python 3.14+.
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -419,35 +423,105 @@ def fed_texts(segs, i):
     return list(dict.fromkeys(t for seg in feeders for t in printed(seg)))
 
 
-def git_pushes(cmd, depth=0):
-    """Yield (cwd_override, args_after_push) for every `git ... push ...` found in cmd."""
+GIT_KNOWN = {  # git's own commands, which no alias replaces: these are never looked up
+    "add", "am", "apply", "archive", "bisect", "blame", "branch", "bundle", "cat-file", "check-ignore", "checkout",
+    "cherry", "cherry-pick", "clean", "clone", "commit", "config", "describe", "diff", "difftool", "fetch", "for-each-ref",
+    "format-patch", "fsck", "gc", "grep", "hash-object", "help", "init", "log", "ls-files", "ls-remote", "ls-tree",
+    "maintenance", "merge", "merge-base", "mergetool", "mv", "notes", "prune", "pull", "push", "range-diff", "rebase", "reflog",
+    "remote", "repack", "replace", "rerere", "reset", "restore", "rev-list", "rev-parse", "revert", "rm", "shortlog", "show",
+    "show-ref", "sparse-checkout", "stash", "status", "submodule", "switch", "symbolic-ref", "tag", "update-index",
+    "update-ref", "version", "worktree", "write-tree"}
+ALIAS_MAX = 8  # an alias may name another: read this deep
+
+
+def verb_at(args):
+    """Where a git command's verb stands, past the global options; len(args) when it has none."""
+    j = 0
+    while j < len(args) and args[j].startswith("-"):
+        j += 2 if args[j] in GIT_VALUE_OPTS else 1
+    return min(j, len(args))
+
+
+def line_aliases(args):
+    """The aliases a git command itself sets: by -c for its own run, and by git config for the rest of the line."""
+    j = verb_at(args)
+    own = {k[6:].lower(): v for o, a in zip(args[:j], args[1:j]) if o == "-c"  # noqa: B905 - pairs of neighbours
+           for k, _, v in [a.partition("=")] if k.lower().startswith("alias.")}
+    left = {a[6:].lower(): b for a, b in zip(args[j:], args[j + 1:])  # noqa: B905 - pairs of neighbours
+            if args[j] == "config" and a.lower().startswith("alias.")}
+    return own, left
+
+
+def git_alias(verb, folder):
+    """What git's configuration, read from that folder, says a verb stands for; "" when it is no alias."""
+    return run_git(folder if folder and os.path.isdir(folder) else None, "config", "--get", f"alias.{verb}") \
+        if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]*", verb) else ""
+
+
+def unaliased(args, folder, made=None):
+    """A git command's words with its alias read as git reads it: (the words, None), or (None, the text a '!' alias gives
+    a shell, which runs at the top of the work tree). made: the aliases set earlier in the line, which win."""
+    for _ in range(ALIAS_MAX):
+        j = verb_at(args)
+        if j == len(args) or args[j] in GIT_KNOWN:
+            break
+        value = {**(made or {}), **line_aliases(args)[0]}.get(args[j].lower()) or git_alias(args[j], folder)
+        if value[:1] == "!":
+            return None, " ".join([value[1:], *(shlex.quote(a) for a in args[j + 1:])])
+        try:
+            stands = shlex.split(value)
+        except ValueError:  # git refuses it too
+            break
+        if not stands or stands[0] == args[j]:
+            break
+        args = [*args[:j], *stands, *args[j + 1:]]
+    return args, None
+
+
+def git_pushes(cmd, depth=0, folder=None, made=None):
+    """Yield (cwd_override, args_after_push) for every `git ... push ...` found in cmd. folder: where the line runs, to look
+    a git alias up; made: the aliases the line has set so far."""
     if depth > 3:
         return
+    made = {} if made is None else made
     segs = segments(data_only(cmd))
     for at, seg in enumerate(segs):
         for t in fed_texts(segs, at):
-            if "push" in t:
-                yield from git_pushes(t, depth + 1)
+            if "git" in t:
+                yield from git_pushes(t, depth + 1, folder, made)
         # shells carrying a command string: look inside the string arguments
         if runs_text(seg):
             for t in seg[1:]:
-                if (" " in t or "\n" in t or ";" in t) and "git" in t and "push" in t:
-                    yield from git_pushes(t, depth + 1)
+                if (" " in t or "\n" in t or ";" in t) and "git" in t:
+                    yield from git_pushes(t, depth + 1, folder, made)
         for i, t in enumerate(seg):
             if basename(t) not in ("git", "git.exe"):
                 continue
-            j, cwd = i + 1, None
-            while j < len(seg) and seg[j].startswith("-"):
-                opt = seg[j]
-                if opt == "-C" and j + 1 < len(seg):
-                    cwd = seg[j + 1]
-                    j += 2
-                elif opt in GIT_VALUE_OPTS and j + 1 < len(seg):
-                    j += 2
-                else:
-                    j += 1
-            if j < len(seg) and seg[j] == "push":
-                yield cwd, seg[j + 1:]
+            args = seg[i + 1:]
+            where = placed(folder, git_cwd(args))
+            made.update(line_aliases(args)[1])
+            args, text = unaliased(args, where, made)
+            if text:  # a '!' alias: a shell's text
+                for cwd, rest in git_pushes(text, depth + 1, where, made):
+                    yield cwd or git_cwd(seg[i + 1:]), rest
+                continue
+            j = verb_at(args)
+            if args[j:j + 1] == ["push"]:
+                yield git_cwd(args), args[j + 1:]
+
+
+def git_cwd(args):
+    """The folder a git command's last -C names, or None."""
+    j, cwd = 0, None
+    while j < verb_at(args):
+        cwd = args[j + 1] if args[j] == "-C" and j + 1 < len(args) else cwd
+        j += 2 if args[j] in GIT_VALUE_OPTS else 1
+    return cwd
+
+
+def placed(folder, cwd):
+    """A -C folder as it lies from where the line runs."""
+    return cwd if not folder or cwd and os.path.isabs(cwd) else os.path.join(folder, cwd or "")
 
 
 # ---------- git facts --------------------------------------------------------------------------
@@ -565,10 +639,8 @@ def judge_push(args, cwd, current, upstream, granted=no_grant):
 
 def decide(command, hook_cwd, current=real_current, upstream=real_upstream, granted=no_grant):
     worst = ("allow", "")
-    for cwd_override, args in git_pushes(command):
-        cwd = cwd_override if cwd_override else hook_cwd
-        if cwd_override and hook_cwd and not os.path.isabs(cwd_override):
-            cwd = os.path.join(hook_cwd, cwd_override)
+    for cwd_override, args in git_pushes(command, folder=hook_cwd):
+        cwd = placed(hook_cwd, cwd_override) if cwd_override else hook_cwd
         verdict = judge_push(args, cwd, current, upstream, granted)
         if verdict[0] == "deny":
             return verdict
@@ -588,7 +660,7 @@ def hook():
     except Exception:
         return 0
     cmd = (data.get("tool_input") or {}).get("command", "")
-    if not cmd or "push" not in cmd:
+    if not cmd or ("push" not in cmd and "git" not in cmd):  # git pf may be an alias of a push
         return 0
     verdict, why = decide(cmd, data.get("cwd") or os.getcwd(), granted=regent_grant(data))
     if verdict == "allow":
@@ -715,6 +787,18 @@ CASES = [  # command, current branch, upstream branch, expected
     ("echo don\\'t; git push origin main; echo 'x'", "feat", "feat", "deny"),
     ("echo \"it\\\"s\"; git push origin main; echo \"x\"", "feat", "feat", "deny"),
     ("echo $'it\\'s'; git push origin main; echo 'x'", "feat", "feat", "deny"),
+    # guards-followups R3: an alias is read as what it stands for
+    ("git -c alias.p='push origin main' p", "feat", "feat", "deny"),
+    ("git -c alias.P=push p origin main", "feat", "feat", "deny"),
+    ("git config alias.p push && git p origin main", "feat", "feat", "deny"),
+    ("git config --global alias.p 'push origin' ; git config alias.q p; git q main", "feat", "feat", "deny"),
+    ("git config alias.p '!git push origin' && git p main", "feat", "feat", "deny"),
+    ("git config alias.p '!f() { git push origin \"$1\"; }; f' && git p main", "feat", "feat", "ask"),
+    ("bash -c 'git config alias.p push'; git p origin main", "feat", "feat", "deny"),
+    ("git config alias.p push && git p origin feat", "feat", "feat", "allow"),
+    ("git config alias.status 'push origin main' && git status", "feat", "feat", "allow"),  # git ignores that one
+    ("git config alias.a b; git config alias.b a; git a main", "feat", "feat", "allow"),  # a loop: git refuses it
+    ("git -c alias.p='push origin main' log p", "feat", "feat", "allow"),
     # a case pattern's ')' closes the $( ) here before bash closes it: the quote left open reads what follows
     ("echo \"$(case a in a) echo \"'\";; esac)\"; git push origin main", "feat", "feat", "deny"),
 ]
@@ -846,6 +930,23 @@ def braces_against_bash(count=400, seed=27):
     return [w for w, a, b in zip(words, theirs, ours, strict=True) if a != b]
 
 
+def alias_cases():
+    """An alias git itself knows, looked up where the command runs, on real repositories."""
+    with tempfile.TemporaryDirectory() as tmp:
+        for repo, value in (("one", "push origin main"), ("two", "!git push origin main"), ("three", "push origin feat")):
+            subprocess.run(["git", "init", "-q", str(Path(tmp) / repo)], capture_output=True)
+            run_git(str(Path(tmp) / repo), "config", "alias.pp", value)
+
+        def got(cmd, repo):
+            return decide(cmd, str(Path(tmp) / repo), current=lambda c: "feat", upstream=lambda c: "feat")[0]
+
+        return [(got("git pp", "one") == "deny", "an alias of the repository's own configuration is read"),
+                (got("git pp", "two") == "deny", "and one a shell runs"),
+                (got("git pp", "three") == "allow", "and one that pushes another branch passes"),
+                (got("git -C ../one pp", "three") == "deny", "and it is looked up where -C sends git"),
+                (got("git nothere", "one") == "allow", "a word that is no alias passes")]
+
+
 def selftest():
     bad = 0
     for table, granted in ((CASES, no_grant), (GRANTED, lambda b, c: b == "main")):
@@ -854,7 +955,7 @@ def selftest():
             if got != want:
                 bad += 1
                 print(f"MISMATCH  want {want:5} got {got:5}  {cmd!r}  ({why})")
-    looked_up = lookup_cases()
+    looked_up = lookup_cases() + alias_cases()
     missed = against_bash()
     if missed is None:
         print("note  no bash here: the differential reading against bash is skipped")
