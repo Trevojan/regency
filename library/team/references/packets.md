@@ -136,7 +136,7 @@ script. Every return, whatever its stage, also needs a terminal state with a rea
 
 | Check | Passes when |
 |---|---|
-| `labels` | each label (`a\|b` = alternatives) opens a line, as a heading, a `Label:` line or a table row |
+| `labels` | each label (`a\|b` = alternatives) opens a line, as a heading, a `Label:` line or a table row; a row whose other cells are empty is refused |
 | `match` | the named pattern occurs in the text |
 | `one_of` | at least one of the words occurs |
 | `yaml` | the block exists with exactly these keys — no fewer, and no extra field for reasoning |

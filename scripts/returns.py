@@ -150,6 +150,14 @@ def has_label(norm_lines, alternatives):
     return False
 
 
+def empty_row(text, alternatives):
+    """True when a label stands only in table rows whose other cells hold nothing: a slot named and left unanswered."""
+    pats = [re.compile(r"^" + re.escape(norm_line(alt)) + r"\s*(?::|\||$)") for alt in alternatives.split("|")]
+    rows = [line.strip() for line in text.splitlines() if any(p.match(norm_line(line)) for p in pats)]
+    return bool(rows) and all(r[:1] == "|" and r.count("|") > 2 and not any(filled(c) for c in r.strip("|").split("|")[1:])
+                              for r in rows)
+
+
 def has_word(text, word):
     return re.search(r"(?<![\w-])" + re.escape(word) + r"(?![\w-])", text, re.I) is not None
 
@@ -210,6 +218,8 @@ def check_stage(text, shape, states):
     for label in shape.get("labels", []):
         if not has_label(norm, label):
             found.append((slug(label.split("|")[0]), f"missing '{label.split('|')[0]}'"))
+        elif empty_row(text, label):
+            found.append((slug(label.split("|")[0]), f"'{label.split('|')[0]}' is named and left empty"))
     for name, pattern in shape.get("match", {}).items():
         if not re.search(pattern, text):
             found.append((slug(name), f"'{name}' does not match {pattern}"))
@@ -788,6 +798,9 @@ def selftest():
 
     cases.append((fields(check_stage(po.replace("| **Exposure** | none |\n", ""), st["po.frame"], states)) == {"exposure"},
                   "stage: a story that declares no exposure is refused"))
+    cases.append((fields(check_stage(po.replace("**Exposure** | none", "**Exposure** |  "), st["po.frame"], states)) == {"exposure"}
+                  and check_stage(po.replace("| **Exposure** | none |", "**Exposure:**\n- none"), st["po.frame"], states) == [],
+                  "stage: an exposure named and left empty is refused; one answered below its label passes"))
     plan = ("gov: order=G2 · mode=co · element=image · from=PO · to=RGN · unit=M03.S02.T04 · key=span-returned\n"
             "ask: open story v2 with span F1–F4\n| | |\n|---|---|\n| **What does not fit** | the caller's retry |\n"
             "| **Proposed span** | F1–F4 |\n| **Without widening** | the exposure closes, the caller waits |\n"
@@ -798,6 +811,8 @@ def selftest():
                   "stage: a plan that is not a G2 packet to the Regent is refused"))
     cases.append((fields(check_stage(plan.replace("| **Proposed span** | F1–F4 |\n", "").replace("F1–F4", "wider"), st["po.plan"],
                                      states)) == {"proposed-span"}, "stage: a plan with no proposed span is refused"))
+    cases.append(("proposed-span" in fields(check_stage(plan.replace("**Proposed span** | F1–F4", "**Proposed span** | "), st["po.plan"],
+                                                        states)), "stage: a proposed span left empty is refused, though the ask names one"))
 
     # ---- the schema subset
     env = envelope_schema()
