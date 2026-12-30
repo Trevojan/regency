@@ -737,11 +737,45 @@ def move_words(args):
     return flags, folder, out
 
 
+LINKERS = {"mklink", "new-item", "ni"}      # cmd's and PowerShell's own ways to make a link
+MAKERS = {"ln", "mv", "cp"} | LINKERS
+COPIES_LINKS = {"a", "d", "P", "R", "r", "--archive", "--no-dereference", "--recursive"}  # a cp that keeps a link a link
+
+
+def linked_by(cmd, args, here):
+    """The link a mklink or a New-Item makes, as made_by gives it. A hard link, a file or a folder makes none."""
+    if cmd == "mklink":
+        words_ = [a for a in args if not SWITCH.fullmatch(a)]
+        if len(words_) != 2 or any(a.lower() == "/h" for a in args):
+            return []
+        at, to = words_
+    else:
+        given, i = {}, 0
+        while i < len(args):  # -Path l -ItemType SymbolicLink -Target ../far, each name by any unique prefix, or -Name:l
+            key, colon, value = args[i].partition(":") if args[i][:1] == "-" else ("-path", ":", args[i])
+            full = next((k for k in ("path", "itemtype", "type", "target", "value", "name", "force") if k.startswith(key[1:].lower())), "")
+            i += 1
+            if full and full != "force" and not colon:
+                value, i = args[i] if i < len(args) else "", i + 1
+            given[full] = value
+        if (given.get("itemtype") or given.get("type") or "").lower() not in ("symboliclink", "junction"):
+            return []
+        at = "/".join(x for x in (given.get("path"), given.get("name")) if x)
+        to = given.get("target") or given.get("value") or ""
+    place = resolve(at, here) if at else None
+    return [] if place is None else [(place, resolve(to, place.parent) if to else None, True)]
+
+
 def made_by(w, here):
-    """What an ln -s or a mv puts in place for the rest of the line (R6): [(the place, where what it holds comes from, or None
-    when no script can know, whether it is a link)]. The file system does not show it yet when the hook reads the line."""
+    """What an ln -s, a mv, a cp that keeps links, a mklink or a New-Item puts in place for the rest of the line (R6): [(the
+    place, where what it holds comes from, or None when no script can know, whether it is a link)]. The file system does not
+    show it yet when the hook reads the line."""
     cmd = name(w[0])
+    if cmd in LINKERS:
+        return linked_by(cmd, w[1:], here)
     flags, folder, args = move_words(w[1:])
+    if cmd == "cp" and (not flags & COPIES_LINKS or flags & {"L", "--dereference"} or not args or folder is None and len(args) < 2):
+        return []
     if cmd == "ln" and "s" not in flags and not any(len(f) > 3 and "--symbolic".startswith(f) for f in flags):
         return []
     if folder is None and len(args) < 2:
@@ -756,6 +790,16 @@ def made_by(w, here):
     for source in sources:
         own = Path(source).name
         put = place / own if inside and own not in ("", "..") and not GLOB.search(source) else place
+        if cmd == "cp":  # a copied link leads on from its new place; a folder of ours is read as if moved, for the links in it
+            held = resolve(source, here)
+            if held is None:
+                out.append((put, None, True))
+                continue
+            if not (held.is_symlink() or GLOB.search(source) or judge.lands_in(held, wire.repo_root(here))):
+                continue  # what comes from outside is a copy, and goes as one
+            if held.is_symlink() and "H" not in flags:
+                out.append((put, resolve(os.readlink(held), put.parent), True))
+                continue
         base = put.parent if cmd == "ln" and not flags & {"r", "--relative"} else here
         out.append((put, resolve(source, base), cmd == "ln"))
     return out
@@ -968,7 +1012,7 @@ def acts(command, cwd, depth=0, root=None, deadline=None, physical=False, makes=
             out += acts(each, None, depth + 1, root, deadline, False, makes, line, made, raised, aliases)
         blind = unplaced or any(name(t) in PLACES_NOTHING or t.split("=")[0] in ("-C", "--chdir") for t in before)
         run = words(w[1:]) if w and name(w[0]) in ("sudo", "doas") else w
-        if run and name(run[0]) in ("ln", "mv"):
+        if run and name(run[0]) in MAKERS:
             made += made_by(run, here)
         if makes and run and name(run[0]) == "find":  # once per file found (D7): consent, whatever its words (N2)
             out += [("consent", f"{' '.join(c)[:60]} under find -exec: it runs once per file found, with what no script "
@@ -3273,6 +3317,18 @@ def made_cases(tmp, ev, verdict, reason):
            "mv ../far d && git clean -fd e"), "allow", "R6 and what it moved inside, or did not touch, stays covered")
     reads(("ln -s d b && rm -rf b/in",), "ask", "R6 a glob covers what it names, not where a link made on the line leads", "mb")
     reads(("mv d b && rm -rf b",), "allow", "R6 and a move inside is what the glob names", "mb")
+    (w / "out").symlink_to("../far", target_is_directory=True)
+    (w / "d" / "out").symlink_to("../../far", target_is_directory=True)
+    reads(("cp -a out c && rm -rf c/f", "cp -P out c; rm -rf c/*", "cp -r out c && rm -rf c/f", "cp -a d/out e/ && rm -rf e/out/f",
+           "cp -at e d/out && rm -rf e/out/f", "cp -a d c && rm -rf c/out/f", "cp -a \"$X\" c && rm -rf c/f",
+           "mklink /D c ../far && rm -rf c/f", "cmd /c 'mklink /J c ../far' && rm -rf c/f",
+           "New-Item -ItemType SymbolicLink -Path c -Target ../far; rm -rf c/f",
+           "ni c -Type Junction -Value ../far; Remove-Item -Recurse c/*",
+           "New-Item -Path e -Name c -ItemType:SymbolicLink -Target ../../far; rm -rf e/c/f"),
+          "ask", "R6 an act through a link another program made on the line")
+    reads(("cp -a out c && rm -rf c", "cp -aL out c && rm -rf c/f", "cp -a out e/ && rm -rf e/out/f", "cp out c && rm -rf c", "cp -a ../far c && rm -rf c", "cp -a d c && rm -rf c",
+           "cp -a d c && rm -rf c/in", "mklink /H c ../far/f && rm c", "mklink /D c ../far && rm c", "mklink /D c d && rm -rf c/in",
+           "New-Item -ItemType Directory c; rm -rf c", "ni c; rm c"), "allow", "R6 and a copy, a hard link or a new folder stays covered")
     bare = wire.build_fixture(top / "bare")  # nothing nested, so what is moved in is all a git clean -ff reaches
     judge.record(ev("x", "", sid="md"), bare, "delete ** -- this repository", "Regent: message")
     judge.record(ev("x", "", sid="mc"), bare, f"delete {clone.resolve().as_posix()}/** -- the clone alone", "Regent: message")

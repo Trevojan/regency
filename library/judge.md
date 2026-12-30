@@ -37,23 +37,23 @@ the last part is followed, so `rm -rf lin*/x` reads as `x` where `link` leads, a
 repository (N24); `**` is read as under `globstar`. The last part's own links are not followed: `rm` takes the link. A
 `find` that follows links (`-L`, `-follow`) and removes is covered by no grant.
 
-**Where a `cd` leaves the shell.** A `cd` (`pushd`, `Push-Location`) earlier in the chain moves the shell as bash moves
-it: logically, each `..` taking off the folder written before it, so `cd current && cd ..` is back where it started
-whatever `current` links to; where bash's own reading finds no folder, under `cd -P` and in physical mode, it lands where
-the file system does. The agent's shell starts logical (the Regent, 2026-11-25). The reader turns physical mode on at a
-`set -P` or `set -o physical` in the line, and for a shell the line starts as `bash -P -c …` or `bash -o physical -c …`;
-so do `shopt -s -o physical`, a `set` inside an `eval`, a heredoc or a printed line fed to `bash -P`, and `SHELLOPTS`
-naming `physical` for a shell the line starts (N17). It turns it off at a `set +P` or `set +o physical` only when bash
-surely runs that `set` in the same shell: alone between `;`, in no branch, loop, group or pipe; else the line stays
-physical, which asks where the two modes land apart. `cd -L` still moves logically. A `set` holding a letter bash does
-not know changes nothing, and an `-o` name bash does not know stops it there. The later paths and git acts
-resolve from where the reader leaves the shell, against the file system as it stands before the line runs, and through
-what the line itself makes first (R6): past a link an `ln -s` makes, a path is read where the link will lead
-(`ln -s ../out l && rm -rf l/*` asks), its own name given to `rm` or `unlink` as the link; and a removal of what a `mv`
-brought in from outside, or of a folder above it, also names the place it came from. What a `mv` moves inside the
-repository stays inside. Not read: a link made by any other program (`cp -a`, `tar`, `mklink`, `New-Item`), by a script or
-by a make's recipe, or at a place no script knows; and a repository the line makes (`git clone`, `git init`), which holds
-nothing that was there before the line.
+**Where a `cd` leaves the shell.** A `cd` (`pushd`, `Push-Location`) earlier in the chain moves the shell as bash
+moves it: logically, each `..` taking off the folder written before it, so `cd current && cd ..` is back where it
+started whatever `current` links to; where bash's own reading finds no folder, under `cd -P` and in physical mode, it
+lands where the file system does. The agent's shell starts logical (the Regent, 2026-11-25). The reader turns physical
+mode on at a `set -P` or `set -o physical` in the line, and for a shell the line starts as `bash -P -c …` or `bash -o
+physical -c …`; so do `shopt -s -o physical`, a `set` inside an `eval`, a heredoc or a printed line fed to `bash -P`,
+and `SHELLOPTS` naming `physical` for a shell the line starts (N17). It turns it off at a `set +P` or `set +o
+physical` only when bash surely runs that `set` in the same shell: alone between `;`, in no branch, loop, group or
+pipe; else the line stays physical, which asks where the two modes land apart. `cd -L` still moves logically. A `set`
+holding a letter bash does not know changes nothing, and an `-o` name bash does not know stops it there. The later
+paths and git acts resolve from where the reader leaves the shell, against the file system as it stands before the
+line runs, and through what the line itself makes first (R6): past a link an `ln -s`, a `mklink` or a `New-Item`
+makes, or a `cp` that keeps links copies, a path is read where the link will lead (`ln -s ../out l && rm -rf l/*`
+asks), its own name given to `rm` or `unlink` as the link; and a removal of what a `mv` brought in from outside, or of
+a folder above it, also names the place it came from. What a `mv` moves inside the repository stays inside. Not read:
+a link made by any other program (`tar`, `rsync`), by a script or by a make's recipe, or at a place no script knows;
+and a repository the line makes (`git clone`, `git init`), which holds nothing that was there before the line.
 
 **Where a path lands.** A path written inside the repository is in it only where the file system lands it: every
 symbolic link on it followed, the last one too, and every `..` read from where a link leads; and short of any repository
