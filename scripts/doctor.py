@@ -35,8 +35,8 @@ Checks
      (grants: parse, scopes, cover, STALE, ratify, revoke), analytics.py (the lane: plan, record, brief, triage on an
      orphan branch), alpha.py (tag, export, build), locate.py (the FTS5 index) and reconstruction.py (the reread
      measure) and elicit.py (the elicitation engine: schema, eligibility, rendering, invalidation, recovery,
-     concurrency) and station.py (the station: mise, Make, the Makefile's ratification, the gate) each pass their own
-     --selftest, planting a defect per rule; history.json holds the fingerprint of every current template
+     concurrency) and station.py (the station: mise, Make, the Makefile's ratification, the gate) and briefing.py (the four role
+     plans, their merge, the questions, the document) each pass their own --selftest, planting a defect per rule; history.json holds the fingerprint of every current template
      under the current version (migrate.py record --check)
  18. the headless route table resolves (scripts/headless.py --check: scripts, registry commands, profiles,
      the auto-mode settings file) and its self-test detects every planted defect
@@ -392,7 +392,8 @@ def check_ux():
 
 def check_engines():
     for name in ("gov.py", "returns.py", "idx.py", "shortcuts.py", "vp.py", "speed.py", "migrate.py", "health.py",
-                 "judge.py", "analytics.py", "alpha.py", "locate.py", "reconstruction.py", "elicit.py", "station.py"):
+                 "judge.py", "analytics.py", "alpha.py", "locate.py", "reconstruction.py", "elicit.py", "station.py",
+                 "briefing.py"):
         s = ROOT / "scripts" / name
         if not s.is_file():
             rec("FAIL", f"scripts/{name} is missing")

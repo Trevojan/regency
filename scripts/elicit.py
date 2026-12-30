@@ -71,7 +71,7 @@ TOP_KEYS = {"schema", "version", "about", "inputs", "questions"}
 Q_KEYS = {"id", "slot", "header", "prompt", "options", "other", "multi", "depends_on", "when", "order", "required",
           "derived"}
 OPT_KEYS = {"value", "label", "description", "when"}
-HEADER_MAX, OPTIONS_MIN, OPTIONS_MAX, WAVE_MAX, SHOWN_MAX, VALUE_MAX = 12, 2, 4, 4, 120, 500
+HEADER_MAX, OPTIONS_MIN, OPTIONS_MAX, WAVE_MAX, SHOWN_MAX, VALUE_MAX = 12, 2, 4, 4, 120, 2000
 RECOMMENDED = re.compile(r"\s*\((?:recommended|recomendado)\)\s*$", re.I)
 
 

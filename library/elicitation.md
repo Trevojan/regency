@@ -50,7 +50,7 @@ condition of the question or of one of its options names.
 | `options` | 2–4 (the pop-up's limit), each with a value, a label and a description; an option's `when` hides it while false |
 | `other` | a typed answer is accepted as the value; otherwise only an option's value or label is |
 | `multi` | the value is the sorted list of the chosen option values; the pop-up joins the chosen labels with commas, so a label may hold a comma only while no part of it is another option's label, value or part |
-| `inputs` | a slot no question owns, filled only by `submit --slot <slot> --source derived`: text of 1–500 characters, status `derived`; a question that reads it stays blocked until then |
+| `inputs` | a slot no question owns, filled only by `submit --slot <slot> --source derived`: text of 1–2,000 characters, status `derived`; a question that reads it stays blocked until then |
 | `derived` | a script may set the slot (status `derived`); without it, only the Regent's answer resolves it |
 | conditions | `{"param": s, "equals": v}`, `not_equals`, `in`, `not_in` (lists), `exists` (true/false), `{"all": [...]}`, `{"any": [...]}` — data, never code; nothing is evaluated, imported or run |
 
