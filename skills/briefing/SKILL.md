@@ -50,21 +50,24 @@ Inputs:     <the material, by path; the ref of <run>/message.md is "message">
 You lead:   <PO: 1 2 3 4 10 | DA: 8 | DV: 5 6 7 | QA: 9>. Add to any other field what your lens sees.
 Topics:     <the output of python scripts/briefing.py fields>
 
-Read the material once and return one briefing plan, a json block in the shape below. Write no file.
+Read the material once and return one briefing plan, a json block in the shape below. Write your whole return to
+<run>/<role>.md and answer with your terminal state only; with no tool to write files, answer with the whole return.
 - facts: what the material says, one per topic, in one plain sentence. "quote" is copied word for word from "ref".
+  Two sources that disagree are two facts under one key: do not choose between them.
   What you conclude but nobody said is a question, never a fact.
 - questions: what your fields still need, as a person outside the project would understand it, with 2 or 3 real
   options. Do not ask what the material answers. Do not offer "I do not know": the script adds it.
 - unknowns: what nobody can answer without a trial or research.
-- Use a key from Topics when the topic is there; else a short slug.
+- Use a key from Topics when the topic is there; else a short slug. A fact takes a Topics key only when it answers
+  that topic's question: "the shed has no signal" does not answer "must it work with no network?".
 
 <the json shape from the head of scripts/briefing.py>
 
-You have not been given: the other roles' readings, and any view of what the answer should be.
+You have not been given: the other roles' readings (open no other file of <run>), and any view of the answer.
 End by naming your terminal state (RA §35) and one line saying why.
 ```
 
-Save each return whole as `<run>/po.md`, `da.md`, `dv.md`, `qa.md`, then
+Each return stands whole as `<run>/po.md`, `da.md`, `dv.md` or `qa.md`; save it there when the role could not. Then
 `python scripts/briefing.py plan-check <run>/<role>.md --role <ROLE>`. A finding goes back to that role once, with the
 printed lines only. A second failure stops the command and is reported; a plan is never repaired by hand.
 
@@ -72,9 +75,15 @@ With no subagent tool, say so and stop: four readings in one context are one rea
 
 ## 3. Merge
 
-`python scripts/briefing.py merge` prints the conflicts, the open questions and the notes. For a conflict whose
-versions state the same thing in other words, and only then, run it again with `--same <field.key> ...`; name each
-one in the report. In doubt, it stays a question.
+`python scripts/briefing.py merge` prints the facts, the conflicts, the open questions and the notes. The roles read
+apart, so one topic often comes back under two names. Read the list once and run it again, all flags in one call:
+
+- `--join <from>=<to> ...` when two topics are one: two questions with one answer, or two facts about one thing. Prefer
+  the `to` that is in Topics. Facts that disagree then become the conflict they are. Never join a question to a fact
+  that does not answer it.
+- `--same <field.key> ...` for a conflict whose versions state the same thing in other words, and only then.
+
+Name each one in the report. In doubt, it stays a question.
 
 Then `python scripts/briefing.py write`: the facts and unknowns land, each with its source.
 
@@ -106,7 +115,7 @@ Then `python scripts/elicit.py reset --session EL-####` once nothing is unanswer
 1. `python scripts/briefing.py check`. A FAIL is named with what would settle it; it is never filled by you.
 2. At 0 FAIL, show the briefing and ask in one pop-up whether it is complete. Only on that yes:
    `python scripts/briefing.py close --yes`.
-3. **Report**: the path, facts, answers, TBDs with their owners, unknowns, every `--same`, and the one next step (the
+3. **Report**: the path, facts, answers, TBDs with their owners, unknowns, every `--same` and `--join`, and the one next step (the
    project's own S1, or `/regency:order:germinate`). Do not commit (`/regency:arrange-cycle-commit` does that).
 
 ## Never
