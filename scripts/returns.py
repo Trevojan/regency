@@ -660,7 +660,8 @@ def row(info, misses, agent=None, session=None):
     return {"ts": wire.now(), "gen_ai.conversation.id": session, "gen_ai.agent.name": agent or "main",
             "regency.suba": info.get("suba"), "regency.via": info.get("via"), "regency.unit": info.get("unit"),
             "regency.terminal": info.get("terminal"), "regency.ask": info.get("ask"), "regency.keys": info.get("keys") or [],
-            "regency.valid": not misses, "regency.misses": [f"{p}: {m}" for p, m in misses][:10]}
+            "regency.valid": not misses, "regency.misses": [f"{p}: {m}" for p, m in misses][:10],
+            "regency.miss_count": len(misses)}
 
 
 # ---------- CLI ---------------------------------------------------------------------------------
@@ -736,7 +737,7 @@ def cli(argv):
         rows = read_log(wire.virtual_dir(wire.repo_root(Path(a.repo).resolve())))
         rows = [r for r in rows if not a.unit or str(r.get("regency.unit") or "").startswith(a.unit)][-a.n:]
         for r in rows:
-            state = "ok" if r.get("regency.valid") else f"{len(r.get('regency.misses', []))} miss(es)"
+            state = "ok" if r.get("regency.valid") else f"{r.get('regency.miss_count', len(r.get('regency.misses', [])))} miss(es)"
             print(wire.one_line(r.get("ts"), r.get("regency.suba"), r.get("regency.unit"), r.get("regency.terminal"), state,
                                 ",".join(r.get("regency.keys") or []) or None, r.get("regency.ask")))
         print(f"{len(rows)} record(s)")
@@ -917,6 +918,9 @@ def selftest():
         record(tmp, [row(info, [], "dv", "s1")])
         cases.append((read_log(tmp)[0]["regency.keys"] == info["keys"] and "body" not in json.dumps(read_log(tmp)[0]),
                       "the log keeps metadata, never the body"))
+        long = row(info, [("p", "m")] * 12)
+        cases.append((len(long["regency.misses"]) == 10 and long["regency.miss_count"] == 12,
+                      "a record that keeps ten misses still counts them all"))
         import threading
         import time
         real, others, keep, KEEP = wire.atomic_write, [], KEEP, 1  # so the next record rewrites the log

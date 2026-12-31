@@ -249,6 +249,12 @@ def recent_guidelines(g, repo, days=RECENT_DAYS):
     return sorted((ages[p.resolve()], p) for p in files if ages.get(p.resolve(), limit + 1) <= limit)
 
 
+def cut(total, shown, unit, where):
+    """Say what a list above left out, and only when it left something out."""
+    if tail := wire.left_out(total, shown, unit, where):
+        print("   ", tail)
+
+
 def cmd_trace(vdir, repo):
     """Everything agents leave behind, so a returning agent can reconcile the ledger with reality."""
     g = vdir.parent.parent if vdir else None  # guidelines root = <g>/.shortcuts/.virtual
@@ -264,14 +270,14 @@ def cmd_trace(vdir, repo):
         print(f"uncommitted: {len(dirty)}")
         for l in dirty[:20]:
             print("   ", l)
-        if len(dirty) > 20:
-            print(f"    ... {len(dirty) - 20} more")
+        cut(len(dirty), 20, "file(s)", "git status --short")
         if journal:
             print("uncommitted hooks journal: written by hook-journal.py, not work; the cycle commits it last, alone")
         default = next((b for b in ("main", "master") if git(repo, "rev-parse", "--verify", "--quiet", b) is not None), None)
         if default:
             unmerged = [b.strip().lstrip("* ").strip() for b in lines_of(git(repo, "branch", "--no-merged", default))]
             print(f"local branches not merged into {default}: {len(unmerged)}" + ("  " + ", ".join(unmerged[:12]) if unmerged else ""))
+            cut(len(unmerged), 12, "branch(es)", f"git branch --no-merged {default}")
             ahead = git(repo, "rev-list", "--count", f"{default}..HEAD")
             if ahead not in (None, "0") and branch != default:
                 print(f"commits on this branch not in {default}: {ahead}")
@@ -279,6 +285,7 @@ def cmd_trace(vdir, repo):
         dc = draft_commits(repo)
         if dc and dc[0]:
             print(f"unverified draft commits: {len(dc[0])} unit(s)  {', '.join(sorted(dc[0])[:8])}  (vp.py drafts)")
+            cut(len(dc[0]), 8, "unit(s)", "vp.py drafts")
         print("last commits:")
         for l in lines_of(git(repo, "log", "-8", "--date=short", "--pretty=%h %ad %s")):
             print("   ", l[:150])
@@ -287,6 +294,7 @@ def cmd_trace(vdir, repo):
         print(f"guidelines touched in the last {RECENT_DAYS} days: {len(recent)}")
         for age, p in recent[:15]:
             print(f"    {age / 86400:4.1f}d  {p.relative_to(g).as_posix()}")
+        cut(len(recent), 15, "file(s)", f"git log --since={RECENT_DAYS}.days --name-only" if branch is not None else "the guidelines folder")
         stale = 0
         for p in g.rglob("*.md"):
             if not any(x in SKIP for x in p.relative_to(g).parts):
@@ -492,6 +500,22 @@ def selftest():
             cases.append((code == 1 and "(no Unit: trailer)" in out, "a draft commit without Unit: is named"))
             code, out = run(cmd_trace, vdir, repo)
             cases.append(("unverified draft commits: 1" in out, "trace names unverified draft commits"))
+            cases.append(("+" not in out, "trace: a list shown whole has no tail"))
+            g("checkout", "-q", "--orphan", "lone")
+            g("commit", "-q", "--allow-empty", "-m", "lone")
+            for n in range(13):
+                g("branch", f"l{n}")
+            for n in range(21):
+                (repo / f"loose{n:02}").write_text("x", encoding="utf-8")
+            code, out = run(cmd_trace, vdir, repo)
+            cases.append(("+3 branch(es) · git branch --no-merged main" in out and "+1 file(s) · git status --short" in out,
+                          "trace: a list that was cut says how many are missing and what prints them"))
+            for n in range(21):
+                (repo / f"loose{n:02}").unlink()
+            g("checkout", "-qf", "main")
+            for n in range(13):
+                g("branch", "-D", f"l{n}")
+            g("branch", "-D", "lone")
             (vdir / "checkpoints.jsonl").write_text('{"ts": "1"}\n', encoding="utf-8")
             g("add", "-A")
             g("commit", "-qm", "chore(virtual): the hooks journal")

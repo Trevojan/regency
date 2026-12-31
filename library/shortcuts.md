@@ -99,6 +99,9 @@ A pointer inside a `⟨hole⟩` of the template is still unfilled and is not che
 <!-- /shortcuts:state -->
 ```
 
+Five items are listed per state; past that, a row `not shown` says how many are missing and what lists them
+(`+36 review · vp.py ongoing`).
+
 `version` is the project's own (`VERSION`, else its plugin manifest, else its latest tag); `regency` is
 the stamp `migrate.py` wrote. Deterministic: no clock and no commit hash (committing the block would
 change the hash it shows). `refresh` writes only between the markers, keeps the file's line endings,
