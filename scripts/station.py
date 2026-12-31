@@ -648,6 +648,25 @@ def push_check(repo, env=None):
     return "WARN", item, f"kept out: {detail}"
 
 
+def identity(repo):
+    """(level, item, message): would a commit made here carry the Regent as its author (conventions §4)? When git
+    resolves nobody, or only Claude, the message names whom this repository's history gives. It sets nothing."""
+    item, claude = "identity", "noreply@anthropic.com"
+    if git_out(repo, "rev-parse", "--git-dir") is None:
+        return "SKIP", item, "no git work tree here, or no git on PATH"
+    who = re.match(r"(.*) <(.*)> \d+ [+-]\d+$", git_out(repo, "var", "GIT_AUTHOR_IDENT") or "")
+    if who and who[2].lower() != claude:
+        return "OK", item, f"commits here are authored by {who[1]}"
+    now = "git resolves only Claude's identity" if who else "git resolves no identity"
+    past = [l for l in (git_out(repo, "log", "-200", "--format=%an <%ae>") or "").splitlines()
+            if claude not in l.lower() and "[bot]" not in l]
+    if not past:
+        return "WARN", item, f"{now}, and this history names no other author: ask the Regent for theirs"
+    names = list(dict.fromkeys(sorted(past, key=past.count, reverse=True)))
+    return "WARN", item, (f"{now}; the history gives {names[0]}" + (f" (and {len(names) - 1} other(s): check it is the Regent)"
+                          if names[1:] else "") + ": set user.name and user.email with git config --local, and say so in the packet")
+
+
 def check_station(repo, unit=None):
     """[(level, item, message)] for every station item, in reading order."""
     out = []
@@ -718,6 +737,7 @@ def check_station(repo, unit=None):
             add("SKIP", item, "no mise config")
     out.extend(make_items(repo)[0])
     out.append(push_check(repo))
+    out.append(identity(repo))
 
     # the discipline
     vdir = wire.virtual_dir(repo)
@@ -1479,8 +1499,8 @@ def make_cases(tmp):
     (a / "Makefile").rename(a / "Makefile.off")
     without = check_station(a)
 
-    def other(items):  # git left that PATH with make, and the row on the check over main asks git
-        return [row for row in items if row[1] != "push-check"]
+    def other(items):  # git left that PATH with make, and these two rows ask git
+        return [row for row in items if row[1] not in ("push-check", "identity")]
 
     (a / "Makefile.off").rename(a / "Makefile")
     cases.append((all(lv_ == "SKIP" for l_, i_, _ in gone for lv_ in [l_] if i_ in make_items_named)
@@ -1583,7 +1603,7 @@ def make_cases(tmp):
                   "AC8 mise gate task and ratified Makefile: gate runs mise; --runner make runs Make"))
     (g / "mise.toml").unlink()
     cases.append(("GNU make" in captured(cmd_gate, g, GATE_TASK, None, 30)[1], "no mise gate task: gate runs Make"))
-    return cases + push_check_cases(tmp) + tree_cases(tmp) + scaffold_cases(tmp)
+    return cases + push_check_cases(tmp) + identity_cases(tmp) + tree_cases(tmp) + scaffold_cases(tmp)
 
 
 def push_check_cases(tmp):
@@ -1612,6 +1632,46 @@ def push_check_cases(tmp):
     finally:
         for k in [k for k in os.environ if k.startswith("GIT_CONFIG")]:
             del os.environ[k]
+        os.environ.update(kept)
+    return cases
+
+
+def identity_cases(tmp):
+    """Whom a commit made here would name, on a real repository whose only configuration is its own."""
+    repo = tmp / "authored"
+    repo.mkdir()
+    kept = {k: v for k, v in os.environ.items() if k.startswith("GIT_")}
+    for k in kept:
+        del os.environ[k]
+    os.environ.update({"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"})
+
+    def as_(name, email, commits=0):
+        for k, v in (("user.name", name), ("user.email", email), ("user.useConfigOnly", "true")):
+            subprocess.run(["git", "-C", str(repo), "config", k, v], check=True, capture_output=True)
+        for _ in range(commits):
+            subprocess.run(["git", "-C", str(repo), "commit", "-q", "--allow-empty", "--no-gpg-sign", "-m", "c"], check=True,
+                           capture_output=True)
+        return identity(repo)
+
+    try:
+        cases = [(identity(repo)[0] == "SKIP", "identity: outside a repository, SKIP")]
+        subprocess.run(["git", "init", "-q", str(repo)], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(repo), "config", "user.useConfigOnly", "true"], check=True, capture_output=True)
+        level, _, why = identity(repo)
+        cases.append((level == "WARN" and "no identity" in why and "ask the Regent" in why, f"identity: nobody, and no history, WARN ({why})"))
+        as_("Claude", "noreply@anthropic.com", 3)
+        as_("dependabot[bot]", "bot@example.invalid", 3)
+        as_("Guest", "guest@example.invalid", 1)
+        level, _, why = as_("Rita", "rita@example.invalid", 2)
+        cases.append((level == "OK" and "Rita" in why, f"identity: the Regent's, OK ({why})"))
+        level, _, why = as_("Claude", "noreply@anthropic.com")
+        cases.append((level == "WARN" and "gives Rita <rita@example.invalid> (and 1 other(s)" in why,
+                      f"identity: only Claude's, WARN with the history's most frequent person, no bot ({why})"))
+        got = git_out(repo, "config", "user.name")
+        cases.append((got == "Claude", "identity: it sets nothing"))
+    finally:
+        for k in ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM"):
+            os.environ.pop(k, None)
         os.environ.update(kept)
     return cases
 
