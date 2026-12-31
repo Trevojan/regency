@@ -59,7 +59,8 @@ functional first, no tests), `qa.gate` (builds, runs, matches the contract; fix 
 
 `/regency:briefing` adds one stage to all four roles, `brief`: the role reads the project's raw material apart from the
 others and returns one briefing plan, dispatched with the packet in `library/templates/briefing/PACKET.md`. It comes before any unit,
-norm or span exists.
+norm or span exists. After the Regent's last answer a fresh QA reads the briefing once more with `AGREE.md`, beside it, and
+returns the statements that cannot both hold; `scripts/briefing.py next` checks that return itself.
 
 ### PO
 
