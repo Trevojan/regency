@@ -343,6 +343,9 @@ def render_state(place, nl="\n"):
             rows.append(("review", f"{it.get('id')} {it.get('title', '')}"))
         for it in by["blocked"][:SHOWN]:
             rows.append(("blocked", f"{it.get('id')} ← {it.get('blocked_by', '?')}"))
+        for s in ("ongoing", "draft", "review", "blocked"):
+            if tail := wire.left_out(len(by[s]), SHOWN, s, "vp.py ongoing"):
+                rows.append(("not shown", tail))
     rows.append(("last checkpoint", last_checkpoint(place) or "—"))
     rows.append(("STALE", stale_count(place)))
     rows.append(("latest Order", latest_order(place)))
@@ -565,7 +568,9 @@ def peek(place):
     c = check(place)
     d = drift(place) if place.vdir else []
     lines += ["", f"check: {len(c)} problem(s)"] + [f"  {k:8} {v}" for k, v in c[:10]]
+    lines += ["  " + t for t in [wire.left_out(len(c), 10, "problem(s)", "shortcuts.py check")] if t]
     lines += [f"drift: {len(d)}"] + [f"  {k:9} {r}  {x}".rstrip() for k, r, x in d[:10]]
+    lines += ["  " + t for t in [wire.left_out(len(d), 10, "file(s)", "shortcuts.py drift")] if t]
     lines.append("ledger detail: vp.py ongoing · traces: vp.py trace · exact nodes: idx.py node <path>")
     return "\n".join(lines)
 
@@ -707,6 +712,13 @@ def selftest():
         (vdir / "ongoing.json").write_text(json.dumps(led), encoding="utf-8")
         cases.append((any(k == "state" and "out of date" in v for k, v in check(place)), "check: a stale block is reported"))
         cases.append(("--- state (live" in peek(place), "peek: shows the live state when the block is stale"))
+        cases.append(("not shown" not in render_state(place), "the block: a state shown whole has no tail"))
+        kept = (vdir / "ongoing.json").read_text(encoding="utf-8")
+        more = [{"id": f"R{n}", "title": "r", "state": "review"} for n in range(SHOWN + 2)]
+        (vdir / "ongoing.json").write_text(json.dumps(dict(led, items=[*led["items"], *more])), encoding="utf-8")
+        cases.append(("| not shown | +3 review · vp.py ongoing |" in render_state(place),
+                      "the block: a state cut at its cap says how many are missing and what lists them"))
+        (vdir / "ongoing.json").write_text(kept, encoding="utf-8")
         refresh(place)
         cases.append(("| draft | M02 d (UNVERIFIED) |" in index.read_text(encoding="utf-8"), "refresh: a draft is listed, unverified"))
         index.write_bytes(index.read_bytes().replace(b"\n", b"\r\n"))

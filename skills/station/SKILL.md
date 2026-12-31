@@ -17,7 +17,7 @@ Two layers, one script, `scripts/station.py`:
 
 | Layer | Items | Needs |
 |---|---|---|
-| discipline (regency) | `push-check`, `ledger`, `lineage`, `stale`, `f0` | nothing beyond regency |
+| discipline (regency) | `push-check`, `identity`, `ledger`, `lineage`, `stale`, `f0` | nothing beyond regency |
 | instrument (mise) | `mise`, `config`, `trust`, `tools`, `lock`, `tasks`, `gate-task` | mise on PATH; optional |
 | instrument (Make) | `make`, `makefile`, `ratified`, `make-gate` | GNU make on PATH and a Makefile; optional |
 
@@ -63,6 +63,9 @@ Who owns a FAIL:
 
 `station.push-check` says whether git checks a push of `main` in this shell (`library/hooks.md` §2): `OK` in force, `WARN`
 not written, written but started without, or kept out by another tool's setting. It never fails and writes nothing.
+
+`station.identity` says whether a commit made here names the Regent as its author (conventions §4). `WARN` when git
+resolves nobody or only Claude, as a cloud container does: the line names whom the history gives. It sets nothing.
 
 `MANUAL station.f0` is the part no script can see: norm ratified, criteria challenged, oracle supplied.
 Read it from the Pass Declaration (team check 4, stages 2–3); do not restate it.

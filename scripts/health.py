@@ -416,6 +416,8 @@ def shortcuts(rep, repo):
             continue
         for l in said[:-1][:5]:
             rep.add("WARN", "shortcuts", f"{label} " + " ".join(l.split()))
+        if tail := wire.left_out(len(said) - 1, 5, "line(s)", f"shortcuts.py {verb}"):
+            rep.add("WARN", "shortcuts", f"{label} {tail}")
         rep.add("WARN", "shortcuts", f"{label}: {said[-1] if said else 'no answer'} -> {fix}")
     ix = run([sys.executable, str(HERE / "idx.py"), "--repo", str(repo), "check"], cwd=repo)
     rows = []
@@ -486,14 +488,17 @@ def installed_copies(home=None):
     return out
 
 
+MAX_REFS = 40  # branches the copies check reads: each costs git calls against every other
+
+
 def branch_tips(root):
-    """Branches (local and remote-tracking) that carry regency, and which of them are tips: no other one contains
-    them. None when the folder is not a git repository."""
+    """(branches, how many refs went unread): the branches (local and remote-tracking) that carry regency, and which
+    of them are tips: no other one contains them. (None, 0) when the folder is not a git repository."""
     r = git(root, "for-each-ref", "--format=%(refname:short) %(objectname) %(refname)", "refs/heads", "refs/remotes")
     if r is None or r.returncode != 0:
-        return None
-    refs = []
-    for line in r.stdout.splitlines()[:40]:
+        return None, 0
+    refs, lines = [], r.stdout.splitlines()
+    for line in lines[:MAX_REFS]:
         name, sha, full = line.split(" ", 2)
         if full.endswith("/HEAD"):
             continue
@@ -514,7 +519,7 @@ def branch_tips(root):
                 break
     for x in refs:
         x["tip"] = x["sha"] not in contained
-    return refs
+    return refs, max(0, len(lines) - MAX_REFS)
 
 
 def in_history(root, v):
@@ -532,7 +537,10 @@ def copies(rep, root=ROOT, home=None):
         return rep.add("FAIL", "copies", f"{root}: no library/registry.json, so not a regency folder")
     found = 0
     inst = installed_copies(home)
-    refs = branch_tips(root)
+    refs, unread = branch_tips(root)
+    if unread:
+        found += rep.add("WARN", "copies", f"{unread} branch(es) not read (only the first {MAX_REFS} by name are), so a "
+                                           "split among them goes unseen: git branch -a lists them") == "WARN"
     held = {here} | {x["version"] for x in refs or []}
     if len(inst) > 1:
         found += rep.add("WARN", "copies", f"{len(inst)} installed copies of regency on this machine ("
@@ -1564,6 +1572,14 @@ def selftest():
             case(has(rep, "WARN", "carries 2.9, which neither this folder"), "copies: a version no branch ever held lives only in the install")
             case(has(rep, "WARN", "1 uncommitted file(s)"), "copies: uncommitted work is a copy that lives nowhere else")
             case(has(rep, "WARN", "plumbing 2.12 ahead of this folder's 2.4"), "copies: a branch ahead of the folder is named")
+            global MAX_REFS
+            kept, MAX_REFS = MAX_REFS, 1
+            try:
+                rep = Report()
+                copies(rep, reg, home)
+            finally:
+                MAX_REFS = kept
+            case(has(rep, "WARN", "3 branch(es) not read"), "copies: branches past the cap are said to be unread")
             plain = tmp / "plainreg"
             (plain / "library").mkdir(parents=True)
             (plain / "library" / "registry.json").write_text('{"version": "2.12"}', encoding="utf-8")

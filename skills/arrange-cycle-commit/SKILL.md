@@ -60,6 +60,17 @@ changed and why**, in the project's language and commit style (read `git log` fo
 detail for anything non-obvious. End the message with the attribution line the harness gives,
 `Co-Authored-By: Claude <Model> <noreply@anthropic.com>`.
 
+**One file, two purposes.** `python scripts/stage.py hunks <file>` numbers the file's changes and names the
+diff; `python scripts/stage.py add <file> 1,3 --diff <id>` stages the ones this commit takes. It writes the
+index only, so the rest stays in the working tree for the next commit. Then `git commit` with no path: a path
+would commit the whole file. Two purposes inside one hunk, in lines that touch, stay one commit, and the
+message names both. A file that mixes your work with the Regent's still goes to them (§0.2).
+
+A commit made from part of a file is not what the working tree holds, so check what it holds:
+`python scripts/stage.py export` writes the index into a temporary folder and prints it; run the verification
+command there, then `python scripts/stage.py drop <folder>`. That folder has no `.git` and nothing git does
+not track (installed packages, local settings). A command that needs those cannot run there: say so in the report.
+
 Never use `--no-verify`, never amend a commit that is not yours from this run, never rewrite
 history, never create a worktree.
 
@@ -98,6 +109,7 @@ After the commits and merges, push **the branches this run touched, except `main
 
 ```text
 Commits   <n>   – <hash> <subject> (one line each)
+Partial   <hash> part of <file> – checked on the exported index | not checked: <why> (or omit the line)
 Journal   <hash> the hooks journal, alone (or omit the line when it was clean)
 Merged    <branch> → <branch> … (or "none: <why>")
 Held      <n> unverified draft(s) on plumbing: <units> (or omit the line when vp.py drafts exits 0)

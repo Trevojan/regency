@@ -377,6 +377,11 @@ def one_line(*parts):
     return line if len(line) <= MAX_LINE else line[: MAX_LINE - 1] + "…"
 
 
+def left_out(total, shown, unit, where):
+    """The tail of a list that was cut: how many entries are missing and what prints them all; '' when none is."""
+    return f"+{total - shown} {unit} · {where}" if total > shown else ""
+
+
 def result_text(resp):
     """The plain text of a tool_response, however the surface shaped it."""
     if isinstance(resp, str):
