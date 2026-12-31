@@ -22,8 +22,8 @@ and answer with your terminal state only. With no tool to write files, answer wi
   and neither are counts of different things.
 - questions: what the fields you lead still need, as a person outside the project would understand it, with 2 or 3
   real options that exclude each other. At most {QUESTIONS_MAX}. Do not ask what the material answers; when it answers
-  only a part, or only how things are done today, ask the rest under the same topic. Ask one thing at a time: "who" and "when" are two questions. Do not offer
-  "I do not know": the script adds it.
+  only a part, or only how things are done today, ask the rest under the same topic. One question per topic, and one thing in it: "who" and "when" are two
+  questions. Do not offer "I do not know": the script adds it.
 - unknowns: what nobody can answer without a trial or research.
 - field and key come from the Topics below. A fact takes a key only when it answers that topic's question: "the shed
   has no signal" does not answer "must it work with no network?". Look through the whole list before you name

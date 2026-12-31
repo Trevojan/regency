@@ -7,10 +7,11 @@ Changed:    {CHANGED}
 Settled:    {SETTLED}
 
 Statements (topic · what it says). "(the Regent, <date>)" marks the Regent's own answer: in one statement, it completes
-or replaces the words before it.
+the words before it, and where the two differ the Regent's words hold.
 {STATEMENTS}
 
-Compare every statement under Changed with every other one, also across fields. For each two, picture one concrete
+Compare every statement under Changed with every other one, also across fields, and with itself: two sentences of one
+statement can contradict each other too (a and b then carry the same topic and two passages). For each two, picture one concrete
 situation: the same person, action, thing, time and unit. Then:
 
 - conflict: no such situation can satisfy both. "Each mechanic enters every part in the app" and "mechanics never
@@ -22,8 +23,10 @@ situation: the same person, action, thing, time and unit. Then:
 
 Do not judge whether a statement is wise, complete or well worded. Leave out what Settled lists.
 For each finding ask the one question that decides it, as a person outside the project would understand it, in at most
-{ASK_MAX} characters. Offer two answers; each rewrites one of the two statements so that both can hold. The script adds
-"both hold", and the Regent can type another answer.
+{ASK_MAX} characters. Offer two answers; each rewrites one of the two statements so that both can hold. "text" is only
+the Regent's new words there: what the sources say in that statement stays in front of them, so do not repeat it. The script adds
+"both hold", and the Regent can type another answer. A ".prose" statement is somebody's own writing, which no option
+rewrites: when only one side is ".prose", both options rewrite the other; when both are, "options" is [].
 
 Write your whole return to
 {RETURN}
@@ -34,8 +37,8 @@ and answer with your terminal state only. With no tool to write files, answer wi
  "findings": [{"a": {"topic": "2.recording", "quote": "<word for word from that statement>"},
                "b": {"topic": "5.devices", "quote": "<word for word from that statement>"},
                "result": "conflict", "why": "<one sentence>", "ask": "Who enters a part that is taken?",
-               "options": [{"label": "...", "topic": "2.recording", "text": "<the statement as it would then read>"},
-                           {"label": "...", "topic": "5.devices", "text": "<the statement as it would then read>"}]}]}
+               "options": [{"label": "...", "topic": "2.recording", "text": "<the new words>"},
+                           {"label": "...", "topic": "5.devices", "text": "<the new words>"}]}]}
 ```
 
 No other keys; "findings" is empty when everything agrees. End by naming your terminal state (SUCCESS, FAILURE,

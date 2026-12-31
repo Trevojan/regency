@@ -38,6 +38,12 @@ import time
 import unicodedata
 from pathlib import Path
 
+try:
+    import fcntl
+except ImportError:  # Windows
+    fcntl = None
+    import msvcrt
+
 sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -117,7 +123,11 @@ DONE_ON = re.compile(r"(?m)(\*\*Completed on:\*\*[ \t]*)[^·\n]*?(?=[ \t]*(?:·|
 SOURCE = re.compile(r' ?\(source: `.*?"\)(?= |$)')  # as sourced() writes it; a quote never holds `")`
 MARK = re.compile(r"(?i)\(the Regent\b|\[TBD|\(source:|see field 11")  # what only this script writes
 SOURCED = re.compile(r"\((?:source: `|the Regent, \d{4}-\d{2}-\d{2}\))|\[TBD|see field 11")
-TEXT_MAX, QUOTE_MIN, QUOTE_MAX, ASK_MAX = 600, 8, 400, 200
+TEXT_MAX, QUOTE_MIN, QUOTE_MAX, ASK_MAX, SHOWN_MAX = 600, 8, 400, 200, 240
+DISPUTE = "The sources say different things here. Which holds?"
+NO = {"not", "no", "never", "nobody", "without", "cannot", "não", "nunca", "sem", "nem", "ninguém", "nenhum", "nenhuma"}
+RUN_FORM = 2  # the shape of merged.json: another one is worked out again
+LOCK_WAIT = 15  # seconds a step waits for another one of the same run
 READS_MAX = 3  # readings for agreement in one run: what the last one still finds goes to field 11
 
 
@@ -131,6 +141,16 @@ def flat(text):
 
 def low(text):
     return flat(text).lower()
+
+
+def marked(*values):
+    """Whether a text, as it would be written, holds a mark that only this script writes."""
+    return any(MARK.search("".join(c for c in flat(v) if unicodedata.category(c) != "Cf")) for v in values)
+
+
+def rows_of(text):
+    """The document's lines, parted at line ends only: a form feed or U+2028 in somebody's prose is a character."""
+    return text.removesuffix("\n").split("\n")
 
 
 def tag(field, key):
@@ -197,6 +217,13 @@ def clash(a, b):
     return any(not x[u] & y[u] for u in x.keys() & y.keys())
 
 
+def alike(a, b):
+    """Whether two wordings may state one thing: more than half the narrower one's words are the other's, and both or neither deny."""
+    x, y = ({w[:5] for w in re.findall(r"[^\W\d_]{3,}", low(t))} - {"the", "and", "for", "que", "com", "uma"} for t in (a, b))
+    no = [bool(NO & set(re.findall(r"\w+", low(t)))) for t in (a, b)]
+    return no[0] == no[1] and (not x or not y or 2 * len(x & y) > min(len(x), len(y)))
+
+
 def material(ref, repo, run):
     """The text a ref names, or None: 'message', or a file inside the repository."""
     if ref == "message":
@@ -214,12 +241,21 @@ def material(ref, repo, run):
 def listed(run):
     """What the last `prepare` gave the roles to read; {} before it."""
     p = Path(run) / "material.json"
-    return loaded(p) or {} if p.is_file() else {}
+    got = loaded(p) or {}
+    return got if isinstance(got.get("refs"), dict) and isinstance(got.get("named"), list) else {}
+
+
+def returned(p):
+    """A role's return as text, or None when the file is not UTF-8."""
+    try:
+        return p.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        return None
 
 
 def plan_problems(text, role=None, repo=None, run=None):
     """[(field, message)] for one role's plan. With repo and run, each quote is looked up where its ref says it stands."""
-    plan, why = read_plan(text)
+    plan, why = read_plan(text) if text is not None else (None, "the file is not UTF-8 text")
     if plan is None:
         return [("plan", why)]
     out = []
@@ -250,7 +286,9 @@ def plan_problems(text, role=None, repo=None, run=None):
                 if not isinstance(r["key"], str) or not KEY.fullmatch(r["key"]):
                     bad(where, "key is a short slug (letters, digits, hyphens; 2-24)")
                     continue
-            if any(MARK.search(str(v)) for k, v in r.items() if k not in ("quote", "options")) or MARK.search(json.dumps(r.get("options", ""), ensure_ascii=False)):
+            opts = r.get("options")
+            if marked(*[v for k, v in r.items() if k not in ("quote", "options")],
+                      *[v for o in (opts if isinstance(opts, list) else []) if isinstance(o, dict) for v in o.values()]):
                 bad(where, "holds a mark only the script writes (a source, a TBD, the Regent's date)")
                 continue
             blank = [k for k in sorted(keys - {"field", "key", "options"}) if not isinstance(r[k], str) or not flat(r[k])]
@@ -317,7 +355,7 @@ def plan_problems(text, role=None, repo=None, run=None):
                 isinstance(o, dict) and set(o) == {"label", "description"}
                 and all(isinstance(v, str) and flat(v) for v in o.values()) for o in opts):
             bad(where, "options: 2 or 3, each a label and a description (the script adds the way out)")
-        elif len({flat(o["label"]).lower() for o in opts} | {TBD_OPT["label"].lower(), PROOF_OPT["label"].lower()}) != len(opts) + 2:
+        elif len({elicit.label_key(flat(o["label"])) for o in opts} | {low(TBD_OPT["label"]), low(PROOF_OPT["label"])}) != len(opts) + 2:
             bad(where, "two options carry one label")
     for _ in rows("unknowns", {"text", "question", "who"}):
         pass
@@ -337,23 +375,28 @@ def locate(repo, given=None):
     return next((p for p in places if p.is_file()), None) or next((p for p in places if p.parent.is_dir()), places[0])
 
 
-def run_folder(repo, given=None, create=False):
+def run_folder(repo, given=None, create=False, path=None):
+    """Where a run keeps its files: one folder per briefing, unless one is named."""
     v = wire.virtual_dir(repo)
     if not given and v is None:
         raise Refused("no .shortcuts/.virtual here: name the run folder with --run")
-    d = Path(given) if given else v / "briefing"
-    if create and not d.is_dir():
-        d.mkdir(parents=True)
-        (d / ".gitignore").write_text("*\n", encoding="utf-8", newline="\n")
+    other = path is not None and path.resolve() != locate(repo).resolve()
+    d = Path(given) if given else v / ("briefing-" + fingerprint(wire.rel_posix(path, repo) or "")[:6] if other else "briefing")
+    ours = d / ".gitignore"
+    if d.is_dir() and any(d.iterdir()) and not (ours.is_file() and ours.read_text(encoding="utf-8", errors="replace") == "*\n"):
+        raise Refused(f"{d.as_posix()} holds files that are not a run's: name an empty folder with --run")
+    if create and not ours.is_file():
+        d.mkdir(parents=True, exist_ok=True)
+        ours.write_text("*\n", encoding="utf-8", newline="\n")
     return d
 
 
 def sections(text):
     """{field number: (title, first body line, end)} over the lines, read by number whatever the title says."""
-    lines, out, now = text.splitlines(), {}, None
+    lines, out, now = rows_of(text), {}, None
     fenced = False
     for i, line in enumerate(lines + ["## end"]):
-        fenced ^= line.lstrip().startswith("```")
+        fenced ^= re.match(r"\s*(```[^`]*|~~~.*)$", line) is not None
         if fenced or not (line.startswith("## ") or line.strip() == "---" or line.startswith("# ")):
             continue
         if now:
@@ -413,7 +456,7 @@ def empty(field, lines, a, b):
 def log_rows(text):
     """The interview log's rows as [date, field, question, answer], blank ones out."""
     m = re.search(r"(?m)^#+ +Interview log\b.*$", text)
-    out = [cells(x) for x in text[m.end():].splitlines() if x.lstrip().startswith("|")] if m else []
+    out = [cells(x) for x in rows_of(text[m.end():]) if x.lstrip().startswith("|")] if m else []
     return [r for r in out if len(r) == 4 and re.match(r"\d{4}-\d{2}-\d{2}", r[0])]
 
 
@@ -421,6 +464,30 @@ def split(value):
     """(its sourced facts, what follows them) of an entry's text."""
     ends = [m.end() for m in SOURCE.finditer(value or "")]
     return ((value or "")[:ends[-1]], value[ends[-1]:].strip()) if ends else ("", (value or "").strip())
+
+
+def parts_of(value):
+    """The sourced facts of an entry as versions: [{text, sources}]."""
+    out, at = [], 0
+    for m in SOURCE.finditer(value or ""):
+        out.append({"text": value[at:m.start()].strip(), "sources": sources_in(m.group(0))})
+        at = m.end()
+    return [p for p in out if p["text"]]
+
+
+def sources_in(text):
+    """Every `ref`: "quote" an entry or a log row names, as sourced() and named_in() write them."""
+    return [{"ref": a, "quote": b} for a, b in re.findall(r'`([^`]+)`: "(.*?)"(?=; `|\)|$)', text or "")]
+
+
+def named_in(sources):
+    return "; ".join(f"`{s['ref']}`: \"{s['quote']}\"" for s in sources)
+
+
+def kept(value):
+    """What an answer leaves of an entry: its sourced facts, and what somebody wrote there by hand."""
+    facts, rest = split(value)
+    return flat(value) if rest and not SOURCED.search(rest) else facts
 
 
 def bare(value):
@@ -440,7 +507,7 @@ def standing(text):
     for n, (_, a, b) in secs.items():
         mine = entries(lines, a, b)
         keyed.update({tag(n, k): v[0] for k, v in mine.items()})
-        if not mine and words(lines, a, b):
+        if not set(mine) - {"prose"} and words(lines, a, b):
             prose.add(n)
     return keyed, prose, {r[1]: r[3] for r in log_rows(text)}
 
@@ -452,11 +519,11 @@ def statements(text):
     for n, (_, a, b) in sorted(secs.items()):
         if n < 11:
             for k, (v, _, _) in entries(lines, a, b).items():
-                said = flat(TBD.sub("", bare(v)).replace("open, see field 11", ""))
+                said = flat(TBD.split(bare(v))[0].removesuffix("open, see field 11"))  # a question is no statement
                 if said:
                     out[tag(n, k)] = said
             if words(lines, a, b):
-                out[tag(n, "prose")] = flat(" ".join(words(lines, a, b)))
+                out[tag(n, "prose")] = flat(" ".join([*words(lines, a, b), out.get(tag(n, "prose"), "")]))
     return out
 
 
@@ -473,7 +540,7 @@ def findings(text):
         if empty(n, lines, a, b):
             out.append(("WARN", "field 11 (Unknowns) names nothing") if n == 11 else ("FAIL", f"field {n} ({title}) is empty"))
         out += [("FAIL", f"{tag(n, k)} states no source and no answer date") for k, v in mine.items() if not SOURCED.search(v[0])]
-        if mine:
+        if set(mine) - {"prose"}:
             out += [("WARN", f"{tag(n, k)} was never answered") for m, k, *_ in KEYS if m == n and k not in mine]
         for x in [v[0] for v in mine.values()] + words(lines, a, b):
             for t in TBD.finditer(bare(x)):
@@ -526,24 +593,24 @@ def joined(plans, pairs, known):
 
 
 def sourced(text, sources):
-    return text + " (source: " + "; ".join(f"`{s['ref']}`: \"{s['quote']}\"" for s in sources) + ")"
+    return text + f" (source: {named_in(sources)})"
 
 
 def told(versions):
     """Versions that add up, as one entry's text, each with its own sources."""
-    return " ".join(sourced(v["text"] if v["text"][-1] in ".!?" else v["text"] + ".", v["sources"]) for v in versions)
+    return " ".join(sourced(ended(v["text"]), v["sources"]) for v in versions)
 
 
 def read_together(got, t, same, report):
     """The distinct versions among one topic's facts. A fact is left out only when another role read the same passage
-    wider and it brings no figure of its own; one role's two facts always stay two."""
+    wider in much the same words and it brings no figure of its own; one role's two facts always stay two."""
     out = []
     # the widest passage first, then the leading role's
     for f in sorted(got, key=lambda f: (-len(flat(f["quote"])), rank(f["field"], f["role"]), low(f["text"]))):
         src = {"ref": f["ref"], "quote": flat(f["quote"])}
         twin = next((v for v in out if low(v["text"]) == low(f["text"])), None)
         wide = twin or next((v for v in out if f["role"] not in v["roles"] and shared(v["first"], f)[0] >= 0.7
-                             and numbers(f["text"]) <= numbers(v["text"])), None)
+                             and numbers(f["text"]) <= numbers(v["text"]) and alike(f["text"], v["text"])), None)
         if wide is None and t in same and out:
             twin = wide = out[0]
         if wide is None:
@@ -564,15 +631,24 @@ def disputed(versions, quotes):
             or any(o is not v and clash(v["text"], o["text"]) for o in versions)]
 
 
-def known(v, value):
-    """Whether an entry already carries a version: its source, or its words."""
-    return (any(f"`{s['ref']}`: \"{s['quote']}\"" in value for s in v["sources"])
-            or re.search(r"(?<!\w)" + re.escape(low(v["text"]).rstrip(".")) + r"(?!\w)", bare(value).lower()) is not None)
+def known(v, value, weighed=""):
+    """Whether the briefing already has a version: "words" when it says so, "passage" when it read the same place, or None.
+    weighed is the topic's log: a version the Regent once set aside is not asked again."""
+    if low(v["text"]).rstrip(".") in {x.rstrip(".") for x in re.split(r"(?<=[.!?])\s+", bare(value).lower())}:
+        return "words"
+    old = sources_in(" ".join(m.group(0) for m in SOURCE.finditer(value))) + sources_in(weighed)
+    def same(s, o):
+        x, y = low(s["quote"]), low(o["quote"])
+        return s["ref"] == o["ref"] and (x in y or y in x) and numbers(v["text"]) <= numbers(o["quote"] + " " + value)
+    return "passage" if any(same(s, o) for s in v["sources"] for o in old) else None
 
 
 def merge(plans, text, same=(), join=()):
     """The four plans and the briefing as it stands, as one: {facts, questions, unknowns, notes, left}."""
     keyed, prose, logged = standing(text)
+    weighed = {}
+    for x in log_rows(text):
+        weighed[x[1]] = weighed.get(x[1], "") + " " + x[3]
     plans, notes = joined(plans, join, keyed)
     by, facts, questions, left = {}, [], [], []
     for role, plan in plans.items():
@@ -581,7 +657,7 @@ def merge(plans, text, same=(), join=()):
     for k in sorted(k for k in by if k not in LISTED):  # an x- fact another role read from the very same passage
         for f in list(by[k]):
             home = next((o for o in sorted(by, key=lambda o: (o not in LISTED, o)) if o != k and (o in LISTED or o < k) and any(
-                g["role"] != f["role"] and shared(f, g)[1] >= 0.9 and numbers(f["text"]) <= numbers(g["text"]) for g in by[o])), None)
+                g["role"] != f["role"] and shared(f, g)[1] >= 0.9 and numbers(f["text"]) <= numbers(g["text"]) and alike(f["text"], g["text"]) for g in by[o])), None)
             if home:
                 by[k].remove(f)
                 left.append(f"{tag(*k)} · {f['role']} · {flat(f['text'])} (same passage as {tag(*home)})")
@@ -595,24 +671,39 @@ def merge(plans, text, same=(), join=()):
         if t in same and len(got) > 1:
             notes.append(f"{t}: {len(got)} wordings read as one fact (--same)")
         quotes = [{low(x) for x in c["quotes"]} for p in plans.values() for c in p.get("conflicts", []) if c["topic"] == t]
-        now = keyed.get(t)
+        now, against, stands = keyed.get(t), disputed(versions, quotes), None
         if now is not None:
-            versions = [v for v in versions if not known(v, now)]
-            facts_now, rest = split(now)
+            has_it = {id(v): known(v, now, weighed.get(t, "")) for v in versions}
+            left += [f"{t} · {'+'.join(sorted(v['roles']))} · {v['text']} (the briefing has read this passage)"
+                     for v in versions if has_it[id(v)] == "passage"]
+            versions = [v for v in versions if not has_it[id(v)]]
             if not versions:
                 continue
-            if rest and not is_open(now) or clash(bare(now), " ".join(v["text"] for v in versions)):
-                questions.append(conflict(n, key, versions, notes, now=now))
-                continue
-            if is_open(now):
-                notes.append(f"{t}: it was open, and now has a fact")
-        against = disputed(versions, quotes)
+            answered = split(now)[1] and not is_open(now)  # the Regent's words, or somebody's: a new version is a question
+            anew = [v for v in versions if answered or clash(bare(now), v["text"])]
+            against = [v for v in versions if v in anew or v in disputed(versions, quotes)]
+            stands = now if anew and not is_open(now) else None
         calm = [v for v in versions if v not in against]
+        old = [p for p in parts_of(now or "") if not any(clash(p["text"], v["text"]) for v in against)]
+        keep = told([*old, *calm])
         if against:
-            questions.append(conflict(n, key, against, notes, keep=told(calm) if calm else ""))
+            if now is not None and stands is None:  # an open line's own versions stay in the dispute
+                against = [p for p in parts_of(now) if p not in old] + against
+            questions.append(conflict(n, key, against, notes, now=f"{stands} {told(calm)}".strip() if stands else None, keep=keep))
+        elif now is not None and is_open(now):
+            new = " ".join(ended(v["text"]) for v in calm)
+            questions.append({"id": f"B{n:02d}-{key}", "kind": "version", "field": n, "key": key, "base": keep, "whole": keep,
+                              "read": named_in([x for v in calm for x in v["sources"]]),
+                              "reask": was_asked(now) or topic_ask(n, key), "ask": f"This was left open: {was_asked(now) or topic_ask(n, key)} The sources now say: {new} Does that answer it?",
+                              "options": [{"value": "v1", "label": "That answers it", "description": new, "line": keep, "dated": True}]})
         if calm:
-            facts.append({"field": n, "key": key, "text": " ".join(v["text"] if v["text"][-1] in ".!?" else v["text"] + "." for v in calm),
-                          "line": told(calm)})
+            facts.append({"field": n, "key": key, "text": " ".join(ended(v["text"]) for v in calm), "line": told(calm)})
+    for t, now in sorted(keyed.items()):  # a line somebody wrote by hand has no source: the Regent's yes gives it one
+        n, _, key = t.partition(".")
+        if int(n) < 11 and key != "prose" and not SOURCED.search(now) and t not in {tag(q["field"], q["key"]) for q in questions}:
+            questions.append({"id": f"B{int(n):02d}-{key}", "kind": "version", "field": int(n), "key": key, "base": now, "whole": now, "read": "",
+                              "ask": f"The briefing says this with no source: \"{now}\" Does it hold?",
+                              "options": [{"value": "v1", "label": "It holds", "description": now, "line": now, "dated": True}]})
     apart_on = {tag(q["field"], q["key"]) for q in questions}
     has = {tag(f["field"], f["key"]) for f in facts} | {t for t, v in keyed.items() if not is_open(v)}
     asked, done = {}, set(apart_on)
@@ -622,7 +713,7 @@ def merge(plans, text, same=(), join=()):
     for (n, key), got in sorted(asked.items()):
         t, got = tag(n, key), sorted(got, key=lambda x: x[0])
         why = ("the sources dispute it, and that is asked" if t in apart_on else
-               "the Regent already answered it" if t in has and "(the Regent," in split(keyed.get(t, ""))[1] else
+               "the Regent already answered it" if t in has and (t in logged or "(the Regent," in split(keyed.get(t, ""))[1]) else
                "a fact answers it, and the role that leads the field does not ask" if t in has and got[0][0][0] else "")
         for i, (_, role, q) in enumerate(got):
             if not why and not i:
@@ -633,14 +724,20 @@ def merge(plans, text, same=(), join=()):
                 notes.append(f"{t}: {role}'s question is not asked ({why or 'one question per topic'}): {flat(q['ask'])}")
     for n, key, ask, opts in KEYS:
         t = tag(n, key)
-        if t not in done and t not in has and n not in prose and not bare(keyed.get(t, "")).endswith("open, see field 11"):
-            questions.append({"id": f"B{n:02d}-{key}", "kind": "topic", "field": n, "key": key, "ask": was_asked(keyed.get(t)) or ask, "options": [
-                {"value": f"o{i}", "label": a, "description": b} for i, (a, b) in enumerate(opts, 1)]})
+        if n in prose and t not in done and t not in has:
+            notes.append(f"{t}: not asked, since field {n} is written by hand: {ask}")
+        elif t not in done and t not in has and not bare(keyed.get(t, "")).endswith("open, see field 11"):
+            questions.append(open_again(n, key, keyed.get(t), notes) or {"id": f"B{n:02d}-{key}", "kind": "topic", "field": n, "key": key,
+                             "ask": was_asked(keyed.get(t)) or ask, "options": [{"value": f"o{i}", "label": a, "description": b} for i, (a, b) in enumerate(opts, 1)]})
             done.add(t)
     for t, v in sorted(keyed.items()):  # any other line still marked open
         n, _, key = t.partition(".")
         if TBD.search(bare(v)) and t not in done and t not in has and int(n) < 11 and was_asked(v):
-            questions.append({"id": f"B{int(n):02d}-{key}", "kind": "topic", "field": int(n), "key": key, "ask": was_asked(v), "options": []})
+            questions.append(open_again(int(n), key, v, notes)
+                             or {"id": f"B{int(n):02d}-{key}", "kind": "topic", "field": int(n), "key": key, "ask": was_asked(v), "options": []})
+    lines, secs = sections(text)
+    for n in sorted(set(secs) - {11}):
+        notes += [f"field {n}: a TBD somebody wrote is not asked: {flat(x)}" for x in words(lines, *secs[n][1:]) if TBD.search(x)]
     order = {(n, k): i for i, (n, k, *_) in enumerate(KEYS)}
     # what every briefing needs and what the sources dispute come first: the Regent may stop at any wave
     questions.sort(key=lambda q: ((q["field"], q["key"]) not in MUST and q["kind"] == "topic", q["field"],
@@ -648,7 +745,10 @@ def merge(plans, text, same=(), join=()):
     unknowns = {}
     for plan in plans.values():
         for u in plan["unknowns"]:
-            unknowns.setdefault(low(u["question"]), {k: flat(v) for k, v in u.items()})
+            u = {k: flat(v) for k, v in u.items()}
+            first = unknowns.setdefault(low(u["question"]), u)
+            if first != u:
+                notes.append(f"field 11: the same unknown in other words is not written: {u['text']} · {u['who']}")
     return {"facts": facts, "questions": questions, "unknowns": list(unknowns.values()), "notes": notes, "left": left}
 
 
@@ -656,6 +756,23 @@ def was_asked(value):
     """The question an open entry was left with."""
     m = TBD.search(bare(value or ""))
     return bare(value)[m.end():].strip() if m else ""
+
+
+def topic_ask(n, key):
+    return next((ask for m, k, ask, *_ in KEYS + OPTIONAL if (m, k) == (n, key)), key.replace("-", " "))
+
+
+def ended(text):
+    return text if text[-1] in ".!?" else text + "."
+
+
+def open_again(n, key, value, notes):
+    """The question of a dispute the Regent left open, with its versions as they stand in the line; None for any other."""
+    both = parts_of(value or "")
+    if not was_asked(value).startswith(DISPUTE) or len(both) < 2:
+        return None
+    against = [p for p in both if any(clash(p["text"], o["text"]) for o in both)] or (both if len(both) == 2 else [])
+    return conflict(n, key, against, notes, keep=told([p for p in both if p not in against])) if against else None
 
 
 def label_of(ref, taken):
@@ -668,22 +785,22 @@ def label_of(ref, taken):
 
 
 def conflict(n, key, versions, notes, now=None, keep=""):
-    """The question of a topic whose versions cannot all stand. Each option carries the entry it leaves behind."""
+    """The question of a topic whose versions cannot all stand. Each option carries the entry it leaves behind; base is what
+    stays under any answer, whole is every version, for an answer that settles nothing."""
     opts = [{"value": "v0", "label": "The briefing today", "description": bare(now), "line": now, "dated": False}] if now else []
     room = 3 - len(opts)
     for i, v in enumerate(versions[:room], 1):
         opts.append({"value": f"v{i}", "label": label_of(v["sources"][0]["ref"], {o["label"] for o in opts}), "description": v["text"],
                      "line": f"{keep} {v['text']}".strip(), "dated": True})
-    opts.append(BOTH_OPT | {"label": "Both hold" if len(opts) == 2 else "All of them hold", "dated": False,
-                            "line": " ".join(x for x in (now or keep, told(versions)) if x)})
+    whole = " ".join(x for x in (now or keep, told(versions)) if x)
+    opts.append(BOTH_OPT | {"label": "Both hold" if len(opts) == 2 else "All of them hold", "dated": False, "line": whole})
     notes += [f"{tag(n, key)}: no room in the pop-up for this version: {v['text']}" for v in versions[room:]]
-    about = next((ask for m, k, ask, *_ in KEYS + OPTIONAL if (m, k) == (n, key)), key.replace("-", " "))
-    return {"id": f"B{n:02d}-{key}", "kind": "version", "field": n, "key": key,
-            "ask": f"The sources say different things here. Which holds? ({about})", "options": opts}
+    return {"id": f"B{n:02d}-{key}", "kind": "version", "field": n, "key": key, "base": keep, "whole": whole,
+            "read": named_in([s for v in versions for s in v["sources"]]), "ask": f"{DISPUTE} ({topic_ask(n, key)})", "options": opts}
 
 
 def schema_of(questions):
-    """The elicitation schema of these questions."""
+    """The elicitation schema of these questions. It carries them whole: their answers land even when the run is gone."""
     qs, heads = [], set()
     for i, q in enumerate(questions):
         opts = [{k: o[k] for k in ("value", "label", "description")} for o in q["options"]]
@@ -696,7 +813,7 @@ def schema_of(questions):
         heads.add(head)
         qs.append({"id": q["id"], "slot": q["id"].lower().replace("-", "_"), "header": head, "order": i,
                    "prompt": q["ask"].replace("{", "(").replace("}", ")"), "options": opts, "other": True})
-    schema = {"schema": SCHEMA, "version": 1, "about": "generated by briefing.py", "questions": qs}
+    schema = {"schema": SCHEMA, "version": 1, "about": json.dumps({"briefing": questions}, ensure_ascii=False, sort_keys=True), "questions": qs}
     bad = elicit.problems(schema)
     if bad:
         raise Refused("the generated schema does not hold: " + " · ".join(bad[:4]))
@@ -726,7 +843,7 @@ def put(text, field, key, line):
 def put_row(text, start, new, header):
     """A row at the end of the first table between line start and the next heading, in the place of a blank row when
     there is one; with no table there, a new one at that part's end."""
-    lines = text.splitlines()
+    lines = rows_of(text)
     end = next((i for i in range(start, len(lines)) if re.match(r"#{1,6} |---\s*$", lines[i])), len(lines))
     i = next((i for i in range(start, end) if lines[i].lstrip().startswith("|")), None)
     if i is None:
@@ -747,10 +864,21 @@ def put_unknown(text, u):
     lines, secs = sections(text)
     if 11 not in secs:
         raise Refused("the briefing has no '## 11.' section")
-    if any(low(u["question"]) in low(x.replace("\\|", "|")) for x in lines[secs[11][1]:secs[11][2]]):
+    if any(low(u["question"]) == low(c[1]) for x in lines[secs[11][1]:secs[11][2]] if len(c := cells(x)) > 1):
         return text
     return put_row(text, secs[11][1], row(u["text"], u["question"], u["who"]),
                    ["| Unknown | Closed question it must answer | Who could answer it |", "|---|---|---|"])
+
+
+def drop_unknown(text, name):
+    """The document without the field 11 row this script wrote under that name: its question is answered."""
+    lines, secs = sections(text)
+    a, b = secs[11][1:] if 11 in secs else (0, 0)
+    return "\n".join(x for i, x in enumerate(lines) if not (a <= i < b and x.lstrip().startswith("|") and cells(x)[:1] == [name])) + "\n"
+
+
+def unknown_name(q):
+    return "Whether {} and {} agree".format(*q["pair"]) if q["kind"] == "pair" else f"{FIELDS[q['field']]}: {q['key'].replace('-', ' ')}"
 
 
 def put_log(text, day, t, ask, said):
@@ -758,7 +886,7 @@ def put_log(text, day, t, ask, said):
         return text
     if not re.search(r"(?m)^#+ +Interview log\b", text):
         text = text.rstrip("\n") + "\n\n## Interview log\n"
-    at = next(i for i, x in enumerate(text.splitlines()) if re.match(r"#+ +Interview log\b", x))
+    at = next(i for i, x in enumerate(rows_of(text)) if re.match(r"#+ +Interview log\b", x))
     return put_row(text, at + 1, row(day, t, ask, said), ["| Date | Field | Question asked | Answer |", "|---|---|---|---|"])
 
 
@@ -775,50 +903,70 @@ def land_facts(text, m):
     """The document with the merged facts and unknowns in it."""
     keyed, _, _ = standing(text)
     for f in m["facts"]:
-        now = split(keyed.get(tag(f["field"], f["key"]), ""))[0]
-        if f["line"] not in now:
-            text = put(text, f["field"], f["key"], f"{now} {f['line']}".strip())
+        now, rest = split(keyed.get(tag(f["field"], f["key"]), ""))
+        if f["line"] not in now:  # what follows the facts stays: an answer, or the question still open
+            text = put(text, f["field"], f["key"], flat(f"{now} {f['line']} {rest}"))
     for u in m["unknowns"]:
         text = put_unknown(text, u)
     return reopened(text)
 
 
+def typed_as(value):
+    """The Regent's typed words as they are written: a mark of this script's in them is spelled another way."""
+    return re.sub(r"(?i)\[(TBD[^\]]*)\]?", r"(\1)", re.sub(r"(?i)\((source:|the Regent\b)", r"[\1", flat(value)))
+
+
 def land(text, q, value, day, owner):
-    """The document with one of the Regent's answers in it, and its row in the log."""
+    """The document with one of the Regent's answers in it, and its row in the log. Landing one twice changes nothing."""
+    doc, o = text, next((o for o in q["options"] if o["value"] == value), None)
     said = lambda t: standing(text)[0].get(t, "")
-    typed = re.sub(r"(?i)\[(TBD[^\]]*)\]?", r"(\1)", re.sub(r"(?i)\((source:|the Regent\b)", r"[\1", value))  # no mark of ours
+    way = {"tbd": TBD_OPT["label"], "proof": PROOF_OPT["label"]}.get(value)
+    spoken = way or (f"{o['label']}: {o['description']}" if o else typed_as(value))
+    dated = f"(the Regent, {day})"
     if q["kind"] == "pair":
-        a, b = q["pair"]
-        t, o = f"{a}+{b}", next((o for o in q["options"] if o["value"] == value), None)
         where = lambda x: (int(x.split(".")[0]), x.split(".", 1)[1])
-        if value == "tbd":
-            text, spoken = put(text, *where(a), f"{said(a)} [TBD — owner: {owner}] {q['ask']}"), TBD_OPT["label"]
-        elif value == "proof":
-            text, spoken = put_unknown(text, {"text": f"Whether {a} and {b} agree", "question": q["ask"], "who": owner}), PROOF_OPT["label"]
-        elif value == "both":
-            spoken = f"{BOTH_OPT['label']}: {BOTH_OPT['description']}"
-        elif o:
-            text = put(text, *where(o["topic"]), f"{split(said(o['topic']))[0]} {o['description']} (the Regent, {day})".strip())
-            spoken = f"{o['label']}: {o['description']}"
-        else:
-            for x in (a, b):
-                text = put(text, *where(x), f"{said(x)} {typed} (the Regent, {day})")
-            spoken = typed
-        return reopened(put_log(text, day, t, q["ask"], spoken))
-    t, o = tag(q["field"], q["key"]), next((o for o in q["options"] if o["value"] == value), None)
-    before = q["options"][0]["line"] if q["kind"] == "version" and q["options"][0]["value"] == "v0" else ""
-    facts = split(said(t))[0]
-    if value == "tbd":
-        line, spoken = f"{before or facts} [TBD — owner: {owner}] {q['ask']}", TBD_OPT["label"]
-    elif value == "proof":
-        line, spoken = f"{before or facts} open, see field 11", PROOF_OPT["label"]
-        text = put_unknown(text, {"text": f"{FIELDS[q['field']]}: {q['key'].replace('-', ' ')}", "question": q["ask"], "who": owner})
-    elif o and "line" in o:
-        line, spoken = o["line"] + (f" (the Regent, {day})" if o["dated"] else ""), f"{o['label']}: {o['description']}"
+        t, sides = pair_of(*q["pair"]), list(dict.fromkeys(q["pair"]))
+        text = drop_unknown(text, unknown_name(q))
+        if way:
+            text = put_unknown(text, {"text": unknown_name(q), "question": q["ask"], "who": owner})
+        elif o and value != "both":
+            text = put(text, *where(o["topic"]), f"{kept(said(o['topic']))} {o['description']} {dated}".strip())
+        elif not o:
+            for x in sides:
+                text = put(text, *where(x), f"{said(x)} {spoken} {dated}".strip())
     else:
-        spoken = f"{o['label']}: {o['description']}" if o else typed
-        line = f"{facts} {spoken} (the Regent, {day})"
-    return reopened(put_log(put(text, q["field"], q["key"], line.strip()), day, t, q["ask"], spoken))
+        t, whole = tag(q["field"], q["key"]), q.get("whole")
+        base = q["base"] if whole is not None else kept(said(t))
+        if value != "proof":
+            text = drop_unknown(text, unknown_name(q))
+        if way:
+            line = f"{base if whole is None else whole} " + (f"[TBD — owner: {owner}] {q.get('reask') or q['ask']}" if value == "tbd" else "open, see field 11")
+            if value == "proof":
+                text = put_unknown(text, {"text": unknown_name(q), "question": q["ask"], "who": owner})
+        elif o and "line" in o:
+            line = o["line"] + (f" {dated}" if o["dated"] else "")
+        else:
+            line = f"{base} {spoken} {dated}"
+        if q.get("read") and not way and value != "both":  # what was weighed is not asked again in a later run
+            spoken += f" (weighed: {q['read']})"
+        text = put(text, q["field"], q["key"], line.strip())
+    last = next((r for r in reversed(log_rows(doc)) if r[1] == t), None)
+    if last == [day, t, flat(q["ask"]), flat(spoken)] and (q["kind"] == "pair" or (now := standing(doc)[0].get(t)) and not is_open(now)):
+        return doc  # it is in there already, and what somebody changed since stays
+    return reopened(put_log(text, day, t, q["ask"], spoken))
+
+
+def restored(text, changes):
+    """The document with a pair's earlier answer taken back, where nobody touched its lines since."""
+    for t, (before, after) in changes.items():
+        n, key = int(t.split(".")[0]), t.split(".", 1)[1]
+        if before != after and standing(text)[0].get(t, "") == after:
+            text = put(text, n, key, before)
+            if not before:
+                lines, secs = sections(text)
+                a, b = entries(lines, *secs[n][1:])[key][1:]
+                text = "\n".join(lines[:a] + lines[b:]) + "\n"
+    return text
 
 
 def answers(store, sid):
@@ -830,35 +978,38 @@ def answers(store, sid):
     for q in schema["questions"]:
         p = params.get(q["slot"])
         if p and p["status"] == "confirmed" and p["provenance"].get("source") == "regent":
-            ways = {low(o["label"]): o["value"] for o in (TBD_OPT, PROOF_OPT)}  # typed where the pop-up had no room for it
+            ways = {low(o["label"]): o["value"] for o in (TBD_OPT, PROOF_OPT)} | {"tbd": "tbd", "[tbd]": "tbd"}  # typed where the pop-up had no room for it
             out[q["id"]] = (ways.get(low(p["value"]).rstrip("."), flat(p["value"])), p["provenance"]["at"][:10])
     return sess["status"], schema, out
 
 
-def as_question(q):
-    """A question read back from a session whose run is gone: enough to land its answer, or None for a pair."""
-    m = re.fullmatch(r"B(\d{2})-(.+)", q["id"])
-    if not m:
-        return None
-    every = " ".join(o["description"] for o in q["options"] if re.fullmatch(r"v\d", o["value"]))
-    opts = [dict(o, line=every if o["value"] == "both" else o["description"], dated=True) if re.fullmatch(r"v\d|both", o["value"]) else dict(o)
-            for o in q["options"]]
-    return {"id": q["id"], "kind": "topic", "field": int(m.group(1)), "key": m.group(2), "ask": q["prompt"], "options": opts}
+def carried(schema):
+    """The questions a session was opened with."""
+    try:
+        got = json.loads(schema.get("about") or "")["briefing"]
+        return got if isinstance(got, list) else []
+    except (ValueError, KeyError, TypeError):
+        return []
 
 
-def land_session(store, path, sid, questions, landed, owner):
+def land_session(store, path, sid, landed, undo, owner):
     """Land every answer of a session that is new or changed since it landed; returns (status, how many, notes)."""
     status, schema, said = answers(store, sid)
-    text, own, new, notes = held(path), {q["id"]: q for q in questions}, 0, []
+    text, own, new, notes = held(path), {q["id"]: q for q in carried(schema)}, 0, []
     for asked in schema["questions"]:
-        got = said.get(asked["id"])
+        got, q = said.get(asked["id"]), own.get(asked["id"])
         if got is None or landed.get(asked["id"]) == fingerprint(got[0]):
             continue
-        q = own.get(asked["id"]) or as_question(asked)
         if q is None:
-            notes.append(f"{sid}: the answer '{got[0]}' to '{asked['prompt']}' has no run to land in")
+            notes.append(f"{sid}: the answer '{got[0]}' to '{asked['prompt']}' cannot be placed: add it to message.md in the Regent's words")
             continue
+        if typed_as(got[0]) != flat(got[0]):
+            notes.append(f"{asked['id']}: a mark in the typed answer is written in other brackets")
+        text = restored(text, undo.pop(q["id"], {}))
+        before = standing(text)[0]
         text = land(text, q, got[0], got[1], owner)
+        if q["kind"] == "pair":
+            undo[q["id"]] = {t: [before.get(t, ""), standing(text)[0].get(t, "")] for t in q["pair"]}
         landed[asked["id"]] = fingerprint(got[0])
         new += 1
     if new:
@@ -874,7 +1025,7 @@ def pair_of(a, b):
 
 def agree_problems(text, said, snapshot, changed=None, settled=()):
     """[message] for the agreement reader's return: every finding names two statements and quotes both."""
-    got, why = one_json(text, "check", "agreement")
+    got, why = one_json(text, "check", "agreement") if text is not None else (None, "the file is not UTF-8 text")
     if got is None:
         return [why]
     out = []
@@ -896,8 +1047,11 @@ def agree_problems(text, said, snapshot, changed=None, settled=()):
         if any(len(flat(x["quote"])) < 4 or low(x["quote"]) not in low(said[x["topic"]]) for x in sides):
             bad("a quote is not in its statement, word for word")
         pair = pair_of(*[x["topic"] for x in sides])
-        if len(topics_of) < 2:
-            bad("a and b are two topics")
+        x, y = (low(x["quote"]) for x in sides)
+        if len(topics_of) < 2 and (x in y or y in x):
+            bad("a and b are two topics, or two passages of one")
+        elif len(topics_of) < 2 and "(the Regent," in said[sides[0]["topic"]]:
+            bad(f"in {sides[0]['topic']} the Regent's words already decide")
         elif pair in seen or pair in settled:
             bad(f"{pair} is " + ("found twice" if pair in seen else "already settled by the Regent"))
         elif changed is not None and not topics_of & set(changed):
@@ -910,27 +1064,42 @@ def agree_problems(text, said, snapshot, changed=None, settled=()):
         if not isinstance(f["ask"], str) or not 0 < len(flat(f["ask"])) <= ASK_MAX or f["ask"].count("?") != 1 or not flat(f["ask"]).endswith("?"):
             bad(f"ask is one question of at most {ASK_MAX} characters")
         opts = f["options"]
-        if not isinstance(opts, list) or len(opts) != 2 or not all(
+        if all(t.endswith(".prose") for t in topics_of):
+            if opts != []:
+                bad("options is empty when both statements are written by hand (.prose)")
+                continue
+        elif not isinstance(opts, list) or len(opts) != 2 or not all(
                 isinstance(o, dict) and set(o) == {"label", "topic", "text"} and all(isinstance(v, str) and flat(v) for v in o.values())
                 and o["topic"] in topics_of and not o["topic"].endswith(".prose") and len(flat(o["text"])) <= TEXT_MAX for o in opts):
             bad("options: 2, each a label, the topic it rewrites (a or b, never .prose) and its new text")
         elif len({low(o["label"]) for o in opts} | {low(w["label"]) for w in (TBD_OPT, PROOF_OPT, BOTH_OPT)}) != 5:
             bad("two options carry one label")
-        if MARK.search(json.dumps([f["ask"], opts], ensure_ascii=False)):
+        if marked(f["why"], f["ask"], *[v for o in (opts if isinstance(opts, list) else []) if isinstance(o, dict) for v in o.values()]):
             bad("holds a mark only the script writes")
     return out
 
 
-def pair_questions(got, said, turn):
+def pair_questions(found, said, turn):
     """The reader's findings as questions: both statements shown, either rewritten, both kept, or the Regent's own words."""
     out = []
-    for i, f in enumerate(got["findings"], 1):
-        a, b = sorted((f["a"]["topic"], f["b"]["topic"]))
+    for i, f in enumerate(found, 1):
+        (a, x), (b, y) = sorted((s["topic"], flat(s["quote"])) for s in (f["a"], f["b"]))
+        shown = lambda t, quote: quote if a == b or len(said[t]) > SHOWN_MAX else said[t]
         out.append({"id": f"A{turn}{i:02d}-pair", "kind": "pair", "field": 0, "key": "pair", "pair": [a, b],
-                    "ask": f"These two may not fit together. {a}: \"{said[a]}\" {b}: \"{said[b]}\" {flat(f['ask'])}",
+                    "ask": f"These two may not fit together. {a}: \"{shown(a, x)}\" {b}: \"{shown(b, y)}\" {flat(f['ask'])}",
                     "options": [{"value": f"p{j}", "label": flat(o["label"]), "description": flat(o["text"]), "topic": o["topic"]}
                                 for j, o in enumerate(f["options"], 1)] + [BOTH_OPT]})
     return out
+
+
+def one_round(found):
+    """(what is asked now, what waits): no statement stands in two questions of a round, or one answer undoes another."""
+    now, later, used = [], [], set()
+    for f in found:
+        sides = {f["a"]["topic"], f["b"]["topic"]}
+        (later if sides & used else now).append(f)
+        used |= sides
+    return now, later
 
 
 # ---------- the run ----------------------------------------------------------------------------
@@ -938,7 +1107,8 @@ def pair_questions(got, said, turn):
 def save(path, text):
     """Whole or not at all, and with the line ends the file already has."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    ends = "\r\n" if path.is_file() and b"\r\n" in path.read_bytes() else "\n"
+    was = path.read_bytes() if path.is_file() else b""
+    ends = "\r\n" if 2 * was.count(b"\r\n") > was.count(b"\n") else "\n"
     part = path.with_name(f"{path.name}.{os.getpid()}.part")
     part.write_text(text, encoding="utf-8", newline=ends)
     part.replace(path)
@@ -963,27 +1133,31 @@ def keep_run(run, m):
     save(run / "merged.json", json.dumps(m, ensure_ascii=False, indent=1) + "\n")
 
 
+def run_state(run, path):
+    """What the run knows about this briefing, or {}: another version's file, or another briefing's, is worked out again."""
+    m = loaded(run / "merged.json") or {}
+    return m if m.get("form") == RUN_FORM and m.get("path") == path.resolve().as_posix() else {}
+
+
 @contextlib.contextmanager
-def alone(run, wait=15):
-    """One step at a time per run folder; a lock left by a run that died is taken over after a minute."""
-    lock, until = run / "next.lock", time.monotonic() + wait
-    while True:
+def alone(run, wait=None):
+    """One step at a time per run folder. The system holds the lock, so a step that dies lets go of it."""
+    until = time.monotonic() + (LOCK_WAIT if wait is None else wait)
+    with open(run / "next.lock", "a+b") as f:
+        while True:
+            try:
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB) if fcntl else (f.seek(0), msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1))
+                break
+            except OSError:
+                if time.monotonic() > until:
+                    raise Refused("another step of this run is still working: try again in a moment") from None
+                time.sleep(0.05)
         try:
-            os.close(os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
-            break
-        except (FileExistsError, PermissionError):
-            with contextlib.suppress(OSError):
-                if time.time() - lock.stat().st_mtime > 60:
-                    lock.unlink()
-                    continue
-            if time.monotonic() > until:
-                raise Refused("another step of this run is still working: try again in a moment") from None
-            time.sleep(0.05)
-    try:
-        yield
-    finally:
-        with contextlib.suppress(OSError):
-            lock.unlink()
+            yield
+        finally:
+            if not fcntl:
+                f.seek(0)
+                msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
 
 
 def refs_of(repo, run, path, named=()):
@@ -1000,7 +1174,7 @@ def refs_of(repo, run, path, named=()):
         if p.is_file() and own(p):
             raise Refused(f"'{given}' is the command's own file, no source")
         for f in sorted(x for x in p.rglob("*") if x.is_file() and not own(x)) if p.is_dir() else [p]:
-            ref = wire.rel_posix(f, repo)
+            ref = wire.rel_posix(f, repo) or f.relative_to(repo).as_posix() + " (a link out of the repository)"
             if ref not in refs and ref not in out:
                 (refs if flat(material(ref, repo, run)) else out).append(ref)
     return refs, out
@@ -1049,20 +1223,24 @@ def prepare(repo, run, path, named=()):
     return refs, unread, notes
 
 
-def wind_up(repo, run, path, but=None):
-    """Land what open briefing sessions hold and close them, all but one: no answer is lost to a run that is gone."""
+def task_of(repo, path):
+    """The name a briefing's sessions are kept under: another briefing's are never touched."""
+    return "briefing " + fingerprint(wire.rel_posix(path, repo) or path.as_posix())
+
+
+def wind_up(repo, run, path):
+    """Land what open briefing sessions hold and close them, of this briefing: no answer is lost to a run that is gone."""
     if not path.is_file():
         return []
-    m, notes = loaded(run / "merged.json") or {}, []
+    m, notes = run_state(run, path), []
     store = elicit.Store(repo)
     try:
-        for sess, schema in store.open_sessions()[0]:
+        for sess, _ in store.open_sessions()[0]:
             sid = sess["session_id"]
-            if schema["schema"] != SCHEMA or sid == but:
+            if sess["task_id"] != task_of(repo, path):
                 continue
             mine = m.get("session") == sid
-            _, new, more = land_session(store, path, sid, m.get("questions", []) if mine else [], m.get("landed", {}) if mine else {},
-                                        m.get("owner", "RGN"))
+            _, new, more = land_session(store, path, sid, m["landed"] if mine else {}, m["undo"] if mine else {}, m.get("owner", "RGN"))
             elicit.reset(store, sid)
             notes += [f"{sid} was still open: {new} answer(s) landed, and it is closed", *more]
     finally:
@@ -1087,12 +1265,12 @@ def unquoted(plans, repo, run, refs):
         text = material(ref, repo, run) or ""
         spans = [s for p in plans.values() for f in p["facts"] if f["ref"] == ref and (s := quoted(text, f["quote"]))]
         whole, at, left = flat(text), 0, []
-        for part in (x for line in text.splitlines() for x in re.split(r"(?<=[.!?])\s+", flat(line))):
+        for part in (x for line in rows_of(text) for x in re.split(r"(?<=[.!?])\s+", flat(line))):
             i = whole.find(part, at) if part else -1
             if i < 0:
                 continue
             at = i + len(part)
-            if len(re.findall(r"\w+", part)) > 2 and not part.startswith(("#", "|")) and not any(a < at and i < b for a, b in spans):
+            if len(re.findall(r"\w+", part)) > 2 and not any(a < at and i < b for a, b in spans):
                 left.append(part)
         if ref != "message" and len(left) > 15:
             many[ref] = len(left)
@@ -1111,7 +1289,7 @@ def gather(repo, run, path):
         if not p.is_file():
             bad.append(f"{role}: no {p.name} in {run.as_posix()}")
             continue
-        text = p.read_text(encoding="utf-8")
+        text = returned(p)
         wrong = plan_problems(text, role, repo, run)
         bad += [f"{role} {m}" for _, m in wrong]
         if not wrong:
@@ -1124,7 +1302,7 @@ def gather(repo, run, path):
 
 
 def digest(run):
-    return fingerprint(*[(run / f"{r.lower()}.md").read_text(encoding="utf-8") for r in ROLES])
+    return fingerprint(*[(run / f"{r.lower()}.md").read_bytes().hex() for r in ROLES])
 
 
 def merge_run(repo, run, path, same, join, reviewed):
@@ -1132,9 +1310,10 @@ def merge_run(repo, run, path, same, join, reviewed):
     plans = gather(repo, run, path)
     m = merge(plans, held(path), same, join)
     left, many = unquoted(plans, repo, run, listed(run).get("refs") or ["message"])
-    m |= {"of": digest(run), "reviewed": reviewed or not any(q["kind"] == "version" for q in m["questions"]),
+    doubtful = any(q["kind"] == "version" or q["key"].startswith("x-") for q in m["questions"])  # two versions, or maybe two names
+    m |= {"form": RUN_FORM, "path": path.resolve().as_posix(), "of": digest(run), "reviewed": reviewed or not doubtful,
           "unused": [list(x) for x in left] + [[r, f"{n} sentences no fact quotes"] for r, n in many.items()],
-          "session": None, "landed": {}, "facts_in": False, "reads": 0}
+          "session": None, "landed": {}, "undo": {}, "facts_in": False, "reads": 0, "rounds": 0, "later": []}
     keep_run(run, m)
     return m
 
@@ -1170,6 +1349,9 @@ def step(repo, path, run, owner=None, flags=()):
     call = lambda mode, *more: shell("python", Path(__file__).resolve().as_posix(), mode, *more, *flags)
     if not path.is_file():
         return "SCAFFOLD", f"ask the Regent for a yes to create {path.as_posix()}, then: {call('scaffold', '--yes')}"
+    absent = [str(n) for n in FIELDS if n not in sections(held(path))[1]]
+    if absent:
+        return "FIX", f"{path.as_posix()} has no '## <n>.' section for field {', '.join(absent)}: show the Regent, and add the heading on a yes"
     if not flat(material("message", repo, run)):
         broken = " (the file there is not UTF-8 text)" if (run / "message.md").is_file() and (run / "message.md").stat().st_size else ""
         return "MESSAGE", f"write the Regent's request, word for word and nothing else, to {(run / 'message.md').as_posix()}{broken}"
@@ -1180,11 +1362,11 @@ def step(repo, path, run, owner=None, flags=()):
     if missing:
         return "DISPATCH", "one fresh subagent each, together or as places come free, with this prompt and nothing else:\n" + "\n".join(
             f"  {r}: Follow the packet in {(run / f'packet-{r.lower()}.md').resolve().as_posix()} exactly; it is your whole input." for r in missing)
-    wrong = {r: got for r in ROLES if (got := plan_problems((run / f"{r.lower()}.md").read_text(encoding="utf-8"), r, repo, run))}
+    wrong = {r: got for r in ROLES if (got := plan_problems(returned(run / f"{r.lower()}.md"), r, repo, run))}
     if wrong:
         return "RETURN", "give each role its lines once, to correct its own file; a second failure stops the run:\n" + "\n".join(
             f"  {r}: {m}" for r, got in wrong.items() for _, m in got)
-    m = loaded(run / "merged.json") or {}
+    m = run_state(run, path)
     if m.get("of") != digest(run):
         for n in wind_up(repo, run, path):
             print(f"NOTE · {n}")
@@ -1193,7 +1375,7 @@ def step(repo, path, run, owner=None, flags=()):
             show(m)
     if not m["reviewed"]:
         show(m)
-        return "REVIEW", (f"read each CONFLICT above once. One thing in other words: {call('merge', '--same', '<field.key> ...')}   Two names for "
+        return "REVIEW", (f"read each CONFLICT and x- topic above once. One thing in other words: {call('merge', '--same', '<field.key> ...')}   Two names for "
                           f"one topic: {call('merge', '--join', '<from>=<to> ...')}   Neither: {call('merge')}")
     if owner and owner != m.get("owner"):
         m["owner"] = owner
@@ -1243,7 +1425,7 @@ def interview(repo, run, path, m, owner):
     store = elicit.Store(repo)
     try:
         if m["session"]:
-            status, new, notes = land_session(store, path, m["session"], m["questions"], m["landed"], owner)
+            status, new, notes = land_session(store, path, m["session"], m["landed"], m["undo"], owner)
             keep_run(run, m)
             for n in notes:
                 print(f"NOTE · {n}")
@@ -1259,12 +1441,12 @@ def interview(repo, run, path, m, owner):
         left = [q for q in m["questions"] if q["id"] not in m["landed"]]
         if not left:
             return 0
-        for sess, schema in store.open_sessions()[0]:  # one another run left open: its answers land before this one asks
-            if schema["schema"] == SCHEMA:
-                _, new, notes = land_session(store, path, sess["session_id"], [], {}, owner)
+        for sess, _ in store.open_sessions()[0]:  # one another run left open: its answers land before this one asks
+            if sess["task_id"] == task_of(repo, path):
+                _, new, notes = land_session(store, path, sess["session_id"], {}, {}, owner)
                 elicit.reset(store, sess["session_id"])
                 print("\n".join(f"NOTE · {n}" for n in [f"{sess['session_id']} was still open: {new} answer(s) landed, and it is closed", *notes]))
-        m["session"] = elicit.start(store, schema_of(left), SCHEMA)["session_id"]
+        m["session"] = elicit.start(store, schema_of(left), task_of(repo, path))["session_id"]
         keep_run(run, m)
         return len(left)
     finally:
@@ -1278,6 +1460,18 @@ def agreement(run, path, m, said, now, owner):
     changed = None if before is None else sorted(t for t in said if before.get(t) != fingerprint(said[t]))
     settled = {p: v for p, v in (loaded(run / "settled.json") or {}).items()
                if p in standing(held(path))[2] and all(t in said for t in p.split("+")) and v == fingerprint(*[said[t] for t in p.split("+")])}
+    def ask(found):
+        now_asked, m["later"] = one_round(found)
+        m["rounds"] += 1
+        m.update(questions=pair_questions(now_asked, said, m["rounds"]), landed={}, undo={}, session=None)
+        save(run / "settled.json", json.dumps(settled | {pair_of(*q["pair"]): fingerprint(*[said[t] for t in q["pair"]]) for q in m["questions"]},
+                                              indent=1) + "\n")
+        keep_run(run, m)
+
+    waiting = [f for f in m["later"] if not {f["a"]["topic"], f["b"]["topic"]} & (set(changed or []) | (set(before or {}) - set(said)))]
+    if waiting:  # found in the last reading, and both statements still say what it read
+        ask(waiting)
+        return None
     if changed == []:  # the Regent kept every statement a finding named
         m["agreed"] = now
         return None
@@ -1291,7 +1485,7 @@ def agreement(run, path, m, said, now, owner):
         keep_run(run, m)
     if not (run / "agree.md").is_file():
         return "AGREE", "one fresh subagent, one that answered nothing here, with this prompt and nothing else:\n" + prompt
-    text = (run / "agree.md").read_text(encoding="utf-8")
+    text = returned(run / "agree.md")
     wrong = agree_problems(text, said, now, changed, settled)
     if wrong:
         return "RETURN", "give the reader its lines once, to correct its own file; a second failure stops the run:\n" + "\n".join(f"  QA: {x}" for x in wrong)
@@ -1311,9 +1505,7 @@ def agreement(run, path, m, said, now, owner):
     else:
         for f in got["findings"]:
             print(f"FOUND · {pair_of(f['a']['topic'], f['b']['topic'])} · {f['result']} · {flat(f['why'])}")
-        m |= {"questions": pair_questions(got, said, m["reads"]), "landed": {}, "session": None}
-        save(run / "settled.json", json.dumps(settled | {pair_of(*q["pair"]): fingerprint(*[said[t] for t in q["pair"]]) for q in m["questions"]},
-                                              indent=1) + "\n")
+        ask(got["findings"])
     keep_run(run, m)
     return None
 
@@ -1324,7 +1516,7 @@ def close(text, day):
     if bad:
         raise Refused("not complete: " + " · ".join(bad))
     if not STATUS.search(text):
-        lines = text.splitlines()
+        lines = rows_of(text)
         at = next((i + 1 for i, x in enumerate(lines) if x.startswith("# ")), 0)
         lines[at:at] = ["", "**Status:** `in interview` · **Completed on:** (open)"]
         text = "\n".join(lines) + "\n"
@@ -1356,6 +1548,9 @@ def cli(argv):
         if wire.virtual_dir(repo) is None:
             raise Refused("no guidelines root with a .shortcuts/.virtual here: /regency:init first")
         path = locate(repo, a.file)
+        owner = getattr(a, "owner", None)
+        if owner is not None and (not flat(owner) or len(owner) > 80 or re.search(r"[\[\]|\n]", owner) or marked(owner)):
+            raise Refused("--owner is a person's name: at most 80 characters, no brackets and no mark of this script's")
         if wire.rel_posix(path, repo) is None:
             raise Refused(f"{path.as_posix()} is outside the repository")
         if a.cmd == "check":
@@ -1365,7 +1560,7 @@ def cli(argv):
             fails = sum(1 for x in found if x[0] == "FAIL")
             print(f"briefing: {fails} fail, {len(found) - fails} warn -> {'does not hold' if fails else 'holds'}")
             return 1 if fails else 0
-        run = run_folder(repo, a.run, create=True)
+        run = run_folder(repo, a.run, create=True, path=path)
         flags = [x for opt, v in (("--repo", a.repo and repo.as_posix()), ("--file", a.file), ("--run", a.run and run.resolve().as_posix())) if v for x in (opt, v)]
         if a.cmd == "locate":
             print(f"briefing  {path.as_posix()}  ({'exists' if path.is_file() else 'absent'})")
@@ -1376,6 +1571,7 @@ def cli(argv):
                 raise Refused(f"{path.as_posix()} exists: it is completed, never overwritten")
             if not a.yes:
                 raise Refused(f"it would create {path.as_posix()}: --yes once the Regent agreed")
+            set_aside(run, ["merged.json", "agree.md", "settled.json"])  # what an earlier file held is asked anew
             save(path, TEMPLATE.read_text(encoding="utf-8"))
             print(f"created   {path.as_posix()}")
             return 0
@@ -1388,23 +1584,23 @@ def cli(argv):
             return 1 if bad else 0
         with alone(run):
             if a.cmd == "next":
-                state, what = step(repo, path, run, a.owner, flags)
+                state, what = step(repo, path, run, flat(a.owner), flags)
                 print(f"NEXT · {state} · {what}")
             elif a.cmd == "prepare":
                 refs, unread, notes = prepare(repo, run, path, a.paths)
                 print("\n".join([f"NOTE · {n}" for n in notes] + [f"READ · {r}" for r in refs] + [f"UNREADABLE · {r}" for r in unread]))
                 print(f"prepared: {len(refs)} source(s), {len(ROLES)} packets in {run.as_posix()}")
             elif a.cmd == "merge":
-                old = loaded(run / "merged.json") or {}
+                old = run_state(run, path)
                 if old.get("facts_in"):
                     raise Refused("this merge is already written: run next, or prepare again for a new reading")
                 show(merge_run(repo, run, path, a.same, a.join, True))
             else:
-                text, m = held(path), loaded(run / "merged.json") or {}
+                text, m = held(path), run_state(run, path)
                 if not a.yes:
                     raise Refused("it marks the briefing complete, so it runs only on the Regent's yes (--yes)")
-                if m.get("closable") != fingerprint(text):
-                    raise Refused("next has not said CLOSE for the briefing as it stands: run next")
+                if m.get("closable") != fingerprint(text) or prepared(repo, run, path) is None or m.get("of") != digest(run):
+                    raise Refused("next has not said CLOSE for the briefing and the material as they stand: run next")
                 save(path, close(text, wire.today()))
                 print(f"complete  {path.as_posix()}")
         return 0
@@ -1647,8 +1843,8 @@ def merge_cases():
     got = m(PO={"facts": [whole]}, QA={"facts": [part]})
     cases.append((of(got, "4.functions")[0]["text"] == whole["text"] and any("QA · Lena removes suppliers." in x for x in got["left"]),
                   "merge: another role's narrower reading is left out, and said"))
-    got = m(DA={"facts": [a_fact("8.volume", "Around forty leave.", "Around 40 parts leave the shelf")]}, QA={"facts": [a_fact("8.volume", "It is 40 a day.", "40 parts leave")]})
-    cases.append(("It is 40" in of(got, "8.volume")[0]["text"], "merge: a narrower reading with a figure of its own stays"))
+    got = m(DA={"facts": [a_fact("8.volume", "Some parts leave each day.", "Around 40 parts leave the shelf")]}, QA={"facts": [a_fact("8.volume", "Some 40 parts leave each day.", "40 parts leave")]})
+    cases.append(("Some 40" in of(got, "8.volume")[0]["text"], "merge: a narrower reading with a figure of its own stays"))
     three = [a_fact("8.size", "600 parts.", "some 600 parts"), a_fact("8.size", "900 rows.", "about 900 rows"), a_fact("8.size", "Three suppliers.", "from three suppliers")]
     cases.append((not of(m(DA={"facts": three}), "8.size", "questions") and len(re.findall("source:", of(m(DA={"facts": three}), "8.size")[0]["line"])) == 3,
                   "merge: counts of different things add up"))
@@ -1678,7 +1874,7 @@ def merge_cases():
     near = [dict(a_fact("4.functions", "Lena adds parts.", "Lena should add parts"), at=(0, 21)), dict(a_fact("4.functions", "Lena drops suppliers.", "parts and drop suppliers"), at=(16, 40))]
     cases.append(("Lena adds parts. " in (got := of(m(PO={"facts": near[:1]}, QA={"facts": near[1:]}), "4.functions")[0]["text"]) + " " and "drops" in got,
                   "merge: two passages that only touch are two facts"))
-    host = a_fact("6.x-host", "Hosting is .NET.", "we only host .NET here")
+    host = a_fact("6.x-host", "It runs on the .NET host.", "we only host .NET here")
     cases.append((not of(m(DV={"facts": [host]}, PO={"facts": [known_fact]}), "6.x-host") and of(m(DV={"facts": [known_fact, host]}), "6.x-host")
                   and of(m(DV={"facts": [dict(host, quote="host .NET")]}, PO={"facts": [known_fact]}), "6.x-host"),
                   "merge: an x- fact goes only when another role read the very same passage under a listed topic"))
@@ -1790,15 +1986,21 @@ def run_cases(tmp):
                   and t.go()[0] == "DISPATCH", "prepare: earlier plans move aside, and the Regent's earlier words are kept"))
     cases.append((t.cli("prepare", ".guidelines/.sources/BRIEFING.md")[0] == 1 and "BRIEFING.md" not in t.cli("prepare", ".")[1] and t.go()[0] == "DISPATCH",
                   "prepare: its own files are no material"))
-    lock = t.run / "next.lock"
-    lock.write_text("", encoding="utf-8")
+    (t.run / "next.lock").write_text("", encoding="utf-8")  # as a step that died leaves it
+    cases.append((t.go()[0] == "DISPATCH", "next: a lock file with nobody behind it stops nobody"))
 
-    def locked():
+    def second():
         with alone(t.run, wait=0.1):
             pass
-    cases.append(("still working" in refused(locked), "next: two at once wait for each other"))
-    os.utime(lock, (time.time() - 90,) * 2)
-    cases.append((refused(locked) == "" and not lock.exists(), "next: a lock a dead run left is taken over"))
+    with alone(t.run):
+        blocked = refused(second)
+    cases.append(("still working" in blocked and refused(second) == "", "next: two at once wait for each other"))
+    with alone(t.run), contextlib.redirect_stderr(io.StringIO()) as err:
+        global LOCK_WAIT
+        was, LOCK_WAIT = LOCK_WAIT, 0.1
+        code = t.cli("next")
+        LOCK_WAIT = was
+    cases.append((code[0] == 1 and "still working" in code[1] + err.getvalue(), "next: the command itself takes the lock"))
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
         cli(["next", "--repo", str(t.repo), "--file", "docs/B.md", "--run", str(tmp / "states" / "my run")])
@@ -1819,16 +2021,18 @@ def later_cases(tmp):
     _, out = t.read(DA={"facts": [a_fact("8.people", "25 people use it.", "now 25 people use it"), a_fact("8.size", "750 tools.", "It holds 750 tools")]},
                     PO={"facts": [a_fact("3.today", "Orders go by e-mail.", "Orders go by e-mail")]})
     asked = {tag(q["field"], q["key"]): q for q in t.m()["questions"]}
-    cases.append((sorted(asked) == ["6.availability", "6.budget", "8.people"] and asked["6.budget"]["ask"] == "What may it cost?"
+    cases.append((sorted(asked) == ["6.availability", "6.budget", "8.people", "8.size"] and asked["6.budget"]["ask"] == "What may it cost?"
                   and [o["label"] for o in asked["8.people"]["options"]] == ["The briefing today", "Your request", "Both hold"],
                   f"later: what is open and what the Regent now says otherwise are asked, nothing else {sorted(asked)}"))
     cases.append(("Stock is in a workbook." in t.line("3.today") and "Orders go by e-mail." in t.line("3.today"), "later: a fact that only adds is added"))
-    cases.append(("750 tools." in t.line("8.size") and "field 11" not in t.line("8.size") and "`in interview`" in held(t.path) and "**Completed on:** (open)" in held(t.path),
-                  "later: a fact settles what was unknown, and the briefing is open again"))
-    t.finish({"B08-people": "Your request", "B06-availability": "Works offline"})
+    cases.append(("750 tools. (source:" in t.line("8.size") and t.line("8.size").endswith("open, see field 11") and asked["8.size"]["options"][0]["label"] == "That answers it"
+                  and "`in interview`" in held(t.path) and "**Completed on:** (open)" in held(t.path), "later: a fact on an open topic is written, and the Regent is asked whether it answers it"))
+    row_there = "| Scale: size |" in held(t.path)
+    t.finish({"B08-people": "Your request", "B06-availability": "Works offline", "B08-size": "That answers it"})
+    cases.append((row_there and "| Scale: size |" not in held(t.path) and not is_open(t.line("8.size")) and "750 tools." in t.line("8.size"), "later: an unknown that is answered leaves field 11"))
     line = t.line("6.availability")
     cases.append(("The depot has no signal. (source:" in line and "Works offline" in line and "TBD" not in line, "later: an answer completes a fact that was left open"))
-    cases.append((t.line("8.people").startswith("25 people use it. (the Regent, ") and [r[3] for r in log_rows(held(t.path)) if r[1] == "8.people"][-1] == "Your request: 25 people use it.",
+    cases.append((t.line("8.people").startswith("25 people use it. (the Regent, ") and [r[3] for r in log_rows(held(t.path)) if r[1] == "8.people"][-1] == 'Your request: 25 people use it. (weighed: `message`: "now 25 people use it")',
                   "later: the Regent's correction replaces the answer, and both are in the log"))
     t.say("Now 30 people use it.\n")
     t.read(DA={"facts": [a_fact("8.people", "30 people use it.", "Now 30 people use it")]})
@@ -1857,6 +2061,9 @@ def later_cases(tmp):
     t.answer({"B08-people": "Both hold"})
     t.go()
     cases.append((t.line("8.people") == before + ' 33 people use it. (source: `message`: "Now 33 people use it")', "later: both hold drops nothing, and marks nothing as the Regent's words"))
+    t.say("Now 33 people use it. More words.\n")
+    t.read(DA={"questions": [a_question("8.people")]})
+    cases.append((not [q for q in t.m()["questions"] if q["key"] == "people"], "later: what both hold settled is not asked again"))
     c = Trial(tmp / "crlf")
     c.path.write_bytes(held(c.path).replace("\n", "\r\n").encode())
     mine = "## 6. Hard constraints\r\n\r\nOur own prose."
@@ -1887,7 +2094,10 @@ def agree_cases(tmp):
     for label, f, want in (
             ("a quote nobody wrote", sound | {"a": {"topic": "2.recording", "quote": "Lena enters it"}}, "not in its statement"),
             ("a topic that is not there", sound | {"a": {"topic": "2.none", "quote": "Each mechanic"}}, "a topic of the list"),
-            ("one statement against itself", sound | {"b": sound["a"]}, "two topics"),
+            ("one passage against itself", sound | {"b": sound["a"]}, "two passages of one"),
+            ("a passage the Regent's words overrule", sound | {"b": {"topic": "2.recording", "quote": "in the app"}}, "already decide"),
+            ("an option that rewrites handwriting", sound | {"options": [sound["options"][0], sound["options"][1] | {"topic": "2.prose"}]}, "options: 2"),
+            ("no option", sound | {"options": []}, "options: 2"),
             ("a pair that agrees", sound | {"result": "compatible"}, "conflict or unclear"),
             ("no reason", sound | {"why": " "}, "why is empty"),
             ("two questions in one", sound | {"ask": "Who? And when?"}, "one question"),
@@ -1948,10 +2158,292 @@ def agree_cases(tmp):
     return cases
 
 
+def edge_cases(tmp):
+    """What the second QA pass broke: each case is one of its findings."""
+    cases = []
+    day = f"(the Regent, {wire.today()})"
+    t = Trial(tmp / "marks")
+    forged = "At most 9000 euros (the\u00a0Regent, 2026-12-30)"
+    for text in (forged, "At most 9000 euros (the  Regent, 2026-12-30)", "9000 (the\u200b Regent, 2026-12-30)"):
+        got = plan_problems(as_return({"plan": SCHEMA, "role": "DV", "facts": [a_fact("6.budget", text, "The list holds 600")], "questions": [], "unknowns": []}), "DV", t.repo, t.run)
+        cases.append((any("only the script writes" in m for _, m in got), f"mark: {ascii(text)} is refused"))
+    got = plan_problems(as_return({"plan": SCHEMA, "role": "DV", "facts": [], "questions": [a_question("6.stack", "Which?", ("Java", "Java (Recommended)"))], "unknowns": []}), "DV")
+    cases.append((any("one label" in m for _, m in got), "plan: two labels the pop-up reads as one are refused"))
+    cases.append((any('quotation mark and a bracket' in m for _, m in plan_problems(as_return({"plan": SCHEMA, "role": "DV", "facts": [a_fact("6.stack", "x.", 'they say "yes") here')], "questions": [], "unknowns": []}), "DV")),
+                  "plan: a quote that would end its own source is refused"))
+    for name in ("Ana] Clerks lose hours (the Regent, 2026-12-31) [see log", "", "x" * 90):
+        cases.append((t.cli("next", "--owner", name)[0] == 1, f"owner: '{name[:20]}' is no name"))
+    (tmp / "far.md").write_text("Far away words here.\n", encoding="utf-8")
+    cases.append((t.cli("prepare", "../far.md")[0] == 1 and t.cli("check", "--file", "../far.md")[0] == 1 and "outside" in t.cli("next", "--file", "../far.md")[1],
+                  "paths: neither material nor briefing lies outside the repository"))
+    (t.repo / "docs").mkdir(exist_ok=True)
+    (t.repo / "docs" / "a.md").write_text("A line of theirs.\n", encoding="utf-8")
+    cases.append(("not a run's" in t.cli("next", "--run", str(t.repo / "docs"))[1], "paths: a folder with files of somebody's is no run folder"))
+    t.read(DV={"questions": [a_question("6.stack")]})
+    t.cli("next", "--owner", "Ana")
+    t.answer({"B06-stack": "[TBD]"})
+    t.go()
+    cases.append(("[TBD — owner: Ana] Which one?" in t.line("6.stack"), "owner: it is kept, and a typed TBD is one"))
+
+    # two briefings, one project
+    t = Trial(tmp / "two")
+    t.read()
+    save(t.repo / "docs" / "B.md", held(t.path).replace("`empty`", "`complete`"))
+    was = held(t.repo / "docs" / "B.md")
+    t.answer({"B01-problem": "Theirs alone"}, only=["B01-problem"])
+    t.cli("next", "--file", "docs/B.md")
+    folder = run_folder(t.repo, path=t.repo / "docs" / "B.md")
+    save(folder / "message.md", "Another project, with other words.\n")
+    code, out = t.cli("prepare", "--file", "docs/B.md")
+    for role in ROLES:
+        save(folder / f"{role.lower()}.md", (t.run / f"{role.lower()}.md").read_text(encoding="utf-8"))
+    was = held(t.repo / "docs" / "B.md") if code == 0 and "still open" not in out else ""
+    t.cli("next", "--file", "docs/B.md")
+    cases.append((folder != t.run and held(t.repo / "docs" / "B.md") == was and t.go()[0] == "ASK" and "Theirs alone" in t.line("1.problem"),
+                  "two briefings: each has its run folder and its answers"))
+
+    was = t.m()["session"]
+    t.cli("next", "--file", "docs/B.md")
+    cases.append((loaded(folder / "merged.json")["session"] not in (None, was) and t.m()["session"] == was and "Theirs alone" not in held(t.repo / "docs" / "B.md"), "two briefings: both interviews stay open side by side"))
+    save(t.repo / "docs" / "C.md", TEMPLATE.read_text(encoding="utf-8"))
+    out = t.cli("next", "--file", "docs/C.md", "--run", str(folder))[1]
+    cases.append(("NEXT · ASK" in out and "Clerks" not in out and loaded(folder / "merged.json")["path"].endswith("C.md"), "two briefings: a run folder used for another file starts anew"))
+
+    # a dispute that is left open, and one that is settled
+    both = [a_fact("8.size", "600 parts.", "it lists 600 parts"), a_fact("8.size", "900 parts.", "it lists 900 parts"), a_fact("8.size", "Three suppliers.", "from three suppliers")]
+    for said in ("I do not know yet", "Nobody knows yet"):
+        t = Trial(tmp / said[:3], "One says it lists 600 parts, one says it lists 900 parts, from three suppliers.\n")
+        t.read(DA={"facts": both})
+        t.finish({"B08-size": said})
+        cases.append((all(x in t.line("8.size") for x in ("600 parts.", "900 parts.", "Three suppliers.")) and is_open(t.line("8.size")), f"dispute: '{said}' keeps every version"))
+    t = Trial(tmp / "again", "One says it lists 600 parts, one says it lists 900 parts, from three suppliers.\n")
+    t.read(DA={"facts": both})
+    t.finish({"B08-size": "I do not know yet"})
+    t.say("One says it lists 600 parts, one says it lists 900 parts, from three suppliers. Also blue doors.\n")
+    t.read(DA={"facts": both})
+    q = next(q for q in t.m()["questions"] if q["key"] == "size")
+    cases.append((statements(held(t.path))["8.size"].endswith("suppliers.") or "Which holds" not in statements(held(t.path))["8.size"], "agree: an open question is no part of the statement"))
+    cases.append(([o["description"] for o in q["options"][:2]] == ["900 parts.", "600 parts."] or [o["description"] for o in q["options"][:2]] == ["600 parts.", "900 parts."],
+                  "dispute: left open, it is asked again with its versions"))
+    label = next(o["label"] for o in q["options"] if o["description"] == "900 parts.")
+    t.finish({"B08-size": label})
+    line = t.line("8.size")
+    cases.append((line == f'Three suppliers. (source: `message`: "from three suppliers") 900 parts. {day}' and "it lists 600 parts" in standing(held(t.path))[2]["8.size"],
+                  "dispute: the chosen version stays with what nobody disputes, and the log names what was weighed"))
+    t.say("One says it lists 600 parts, one says it lists 900 parts, from three suppliers. Also red doors.\n")
+    t.read(DA={"facts": both, "questions": [a_question("8.size")]})
+    cases.append((not [q for q in t.m()["questions"] if q["key"] == "size"] and t.line("8.size") == line, "dispute: once settled it is not asked again"))
+    now = put(held(t.path), 8, "size", '600 tools. (source: `old.md`: "600 tools") Three vans. (source: `old.md`: "three vans")')
+    got = merge({r: {"facts": [a_fact("8.size", "900 tools.", "now 900 tools"), a_fact("8.size", "Two doors.", "and two doors")] if r == "DA" else [], "questions": [], "unknowns": []} for r in ROLES}, now)
+    q = next(q for q in got["questions"] if q["key"] == "size")
+    cases.append(([o["value"] for o in q["options"]] == ["v0", "v1", "both"] and all(x in q["options"][1]["line"] for x in ("Three vans.", "Two doors.", "900 tools.")) and "600 tools" not in q["options"][1]["line"],
+                  "dispute: a new figure replaces only the one it disputes"))
+
+    # what a reading leaves out
+    blank = TEMPLATE.read_text(encoding="utf-8")
+    m = lambda text=blank, **by: merge({r: {"facts": [], "questions": [], "unknowns": []} | by.get(r, {}) for r in ROLES}, text)
+    one = "Lena adds parts and removes suppliers"
+    got = m(PO={"facts": [a_fact("4.functions", "Lena adds parts.", one)]}, QA={"facts": [a_fact("4.functions", "Lena removes suppliers.", one)]})
+    cases.append((all(x in got["facts"][0]["text"] for x in ("adds parts", "removes suppliers")), "merge: two claims two roles read from one passage both stay"))
+    got = m(PO={"facts": [a_fact("4.functions", "Lena adds parts.", one)]}, QA={"facts": [a_fact("4.functions", "Lena never adds parts.", one)]})
+    cases.append(("never adds" in got["facts"][0]["text"], "merge: a reading that denies the other stays"))
+    got = m(PO={"facts": [a_fact("4.functions", "Lena adds the parts.", "Lena adds parts and re")]}, QA={"facts": [a_fact("4.functions", "Lena adds parts.", "s parts and removes suppliers")]})
+    cases.append((not got["left"], "merge: passages that share less than most of the narrower are two"))
+    at = [dict(a_fact("4.functions", "Lena adds the parts.", one), at=(0, 20)), dict(a_fact("4.functions", "Lena adds parts.", one), at=(10, 30))]
+    got = m(PO={"facts": at[:1]}, QA={"facts": at[1:]})
+    cases.append((not got["left"], "merge: half a passage in common is not one passage"))
+    got = m(PO={"facts": [a_fact("4.functions", "Lena adds spare chain parts.", one), a_fact("4.functions", "Lena adds spare brake parts.", one)]})
+    cases.append((not got["left"] and "brake" in got["facts"][0]["text"], "merge: one role's two facts stay two, in nearly the same words"))
+    got = m(PO={"facts": [a_fact("4.functions", "Lena adds the parts.", one)]}, QA={"facts": [a_fact("4.functions", "Lena adds parts.", one, "docs/a.md")]})
+    cases.append((not got["left"], "merge: the same words in two files are two passages"))
+    old = put(blank, 3, "today", 'The shop is not open on Sundays. (source: `a.md`: "not open on Sundays")')
+    got = m(old, PO={"facts": [a_fact("3.today", "Open on Sundays.", "we are open on Sundays now")]})
+    cases.append((any("Open on Sundays." in f["text"] for f in got["facts"]), "later: words that only stand inside an old sentence are a new fact"))
+    got = m(old, PO={"facts": [a_fact("3.today", "The doors stay shut.", "not open on Sundays", "a.md")]})
+    cases.append((any("has read this passage" in x for x in got["left"]), "later: another reading of a passage the briefing holds is said"))
+    got = m(put(blank, 6, "availability", "[TBD — owner: Ana] Must it all work offline?"), DV={"facts": [a_fact("6.availability", "It syncs at night.", "it syncs at night")]})
+    q = next(q for q in got["questions"] if q["key"] == "availability")
+    cases.append(("Must it all work offline?" in q["ask"] and "It syncs at night." in q["ask"] and land(blank, q, "tbd", "2026-01-02", "Ana").count("[TBD — owner: Ana] Must it all work offline?") == 1,
+                  "later: a fact does not cancel an open question"))
+    hand = blank.replace("## 8. Scale", "## 8. Scale\n\n- **size:** about 500 tools,\n  counted by Ivo")
+    q = next(q for q in m(hand)["questions"] if q["key"] == "size")
+    cases.append(("no source" in q["ask"] and standing(land(hand, q, "v1", "2026-01-02", "RGN"))[0]["8.size"] == "about 500 tools, counted by Ivo (the Regent, 2026-01-02)",
+                  "handwriting: a line with no source is put to the Regent"))
+    q = {"id": "B08-size", "kind": "topic", "field": 8, "key": "size", "ask": "How many?", "options": []}
+    cases.append(("counted by Ivo Hundreds (the Regent, 2026-01-02)" in land(hand, q, "Hundreds", "2026-01-02", "RGN"), "handwriting: an answer is written after it, never over it"))
+    prose = re.sub(r"(## 6\. Hard constraints\n\n)", r"\1It costs little. [TBD] when we know\n\n", blank)
+    notes = " · ".join(m(prose)["notes"])
+    cases.append(("6.retention: not asked, since field 6 is written by hand" in notes and "a TBD somebody wrote is not asked" in notes, "handwriting: what is not asked because of it is said"))
+    got = m(DA={"unknowns": [{"text": "Peak", "question": "How many?", "who": "Ana"}, {"text": "Peak", "question": "At peak, how many?", "who": "Ana"}]}, QA={"unknowns": [{"text": "Peak", "question": "How many?", "who": "Ivo"}]})
+    doc = blank
+    for u in got["unknowns"]:
+        doc = put_unknown(doc, u)
+    cases.append(("| How many? |" in put_unknown(put_unknown(blank, got["unknowns"][1]), got["unknowns"][0]) and "| At peak, how many? |" in doc and any("· Ivo" in n for n in got["notes"]),
+                  "unknowns: one question inside another is two, and the same one twice is said"))
+    odd = "# B\n\n## 1. A\n\nOne\u2028two\x0cthree\x85four\n\n``` inline ``` words\n\n## 2. B\n\n>\n"
+    cases.append(("One\u2028two\x0cthree\x85four" in put(odd, 2, "users", "New") and 2 in sections(odd)[1], "write: odd characters stay, and code within a line opens no block"))
+    crlf = tmp / "mixed.md"
+    crlf.write_bytes(b"a\nb\nc\r\n")
+    save(crlf, "a\nb\nc\n")
+    cases.append((b"\r" not in crlf.read_bytes(), "write: one odd line end does not turn the file"))
+    asked = put_log(blank, "2026-01-02", "8.size", "A | B?", "x | y")
+    cases.append((log_rows(asked)[0][2:] == ["A | B?", "x | y"] and put_log(asked, "2026-01-03", "8.size", "A | B?", "x | y") == asked, "log: a pipe stays in its cell, and one answer is one row"))
+    got = joined({"DA": {"facts": [a_fact("8.x-a", "1.", "q" * 9)], "questions": [], "conflicts": [{"topic": "8.x-a", "quotes": ["a", "b"]}]}}, ["8.x-a=8.size"], {})[0]
+    cases.append((got["DA"]["conflicts"][0]["topic"] == "8.size", "merge: --join takes a declared conflict along"))
+
+    # states with a way out
+    t = Trial(tmp / "ways", "Our list. See the table.\n", {"docs/n.md": "| Part | Rule kept |\n|---|---|\n| chain | never sold without a receipt |\n"})
+    t.cli("prepare", "docs/n.md")
+    t.plans(DV={"questions": [a_question("6.x-colour", "Which colour?")]})
+    state, out = t.go()
+    cases.append((state == "REVIEW" and "never sold without a receipt" in out, "next: an x- question is looked at once for a second name; a table row nobody quotes is said"))
+    t.cli("merge")
+    t.go()
+    good = t.m()
+    for broken in (json.dumps(good | {"form": 1}), '{"of": "x"}', '{"questions": [], "landed": {}}', "[]"):
+        (t.run / "merged.json").write_text(broken, encoding="utf-8")
+        cases.append((t.go()[0] == "REVIEW", f"next: a run file in another shape is worked out again {broken}"))
+    (t.run / "material.json").write_text('{"refs": 3}', encoding="utf-8")
+    cases.append((t.go()[0] == "PREPARE", "next: a damaged material list is prepared again"))
+    t.cli("prepare", "docs/n.md")
+    t.plans()
+    (t.run / "qa.md").write_bytes("São".encode("latin-1"))
+    cases.append((t.go()[0] == "RETURN" and "QA: the file is not UTF-8" in t.go()[1], "next: a return that is not text goes back to its role"))
+    t.plans()
+    t.go()
+    t.answer({"B01-problem": "Said once"})
+    t.go()
+    t.agree()
+    cases.append((t.go()[0] == "CLOSE", "next: it may close"))
+    t.say("New words before the close.\n")
+    cases.append((t.cli("close", "--yes")[0] == 1 and t.go()[0] == "PREPARE", "close: not over material nobody read"))
+    t.path.unlink()
+    t.cli("scaffold", "--yes")
+    t.cli("prepare")
+    t.plans(PO={"facts": [a_fact("1.problem", "New words.", "New words before")]})
+    t.go()
+    t.path.unlink()
+    t.cli("scaffold", "--yes")
+    state = t.go()[0]
+    cases.append(("New words." in t.line("1.problem") and state == "ASK", "scaffold: a new file gets what the roles read, and its questions anew"))
+    whole = held(t.path)
+    t.path.write_text(whole.replace("## 7. Integrations", "Integrations"), encoding="utf-8")
+    state, out = t.go()
+    cases.append((state == "FIX" and "field 7" in out, "next: a missing section is said before anything is asked"))
+    t.path.write_text(whole, encoding="utf-8")
+    t.answer({"B02-users": "Clerks"}, only=["B02-users"])
+    keep = (t.run / "merged.json").read_text(encoding="utf-8")
+    t.go()
+    once = held(t.path)
+    t.path.write_text(once.replace("Clerks (the", "Clerks, edited (the"), encoding="utf-8")
+    (t.run / "merged.json").write_text(keep, encoding="utf-8")
+    t.go()
+    cases.append(("Clerks, edited (the" in held(t.path), "next: an answer that is in the briefing does not land again over an edit"))
+    return cases
+
+
+def round_cases(tmp):
+    """The agreement check: findings that share a statement, change their mind, or name handwriting."""
+    cases = []
+    day = f"(the Regent, {wire.today()})"
+
+    def finding(a, b, *opts):
+        return {"a": dict(zip(("topic", "quote"), a, strict=True)), "b": dict(zip(("topic", "quote"), b, strict=True)), "result": "conflict", "why": "Not both.", "ask": "Which?",
+                "options": [dict(zip(("label", "topic", "text"), o, strict=True)) for o in opts]}
+
+    def ready(name, message="The list holds 600 tools.\n", **said):
+        t = Trial(tmp / name, message)
+        t.read()
+        t.answer({k.replace("_", "-"): v for k, v in said.items()})
+        t.go()
+        return t
+
+    def reopen(t, qid, value):
+        store = elicit.Store(t.repo)
+        elicit.reopen(store, t.m()["session"], qid, "changed my mind")
+        elicit.record_answer(store, t.m()["session"], qid, value)
+        store.close()
+
+    first = finding(("1.problem", "Clerks lose"), ("2.users", "Only Ivo"), ("Ivo it is", "1.problem", "Ivo loses hours."), ("Clerks", "2.users", "Clerks."))
+    other = finding(("1.problem", "Clerks lose"), ("4.proof", "Nobody waits"), ("Waiting", "1.problem", "Clerks wait."), ("Hours", "4.proof", "Hours are saved."))
+    base = {"B01_problem": "Clerks lose hours.", "B02_users": "Only Ivo.", "B04_proof": "Nobody waits."}
+    t = ready("shared", **base)
+    t.agree([first, other])
+    t.go()
+    cases.append((len(t.m()["questions"]) == 1 and len(t.m()["later"]) == 1, "round: two findings on one statement are not asked together"))
+    t.answer(default="Both hold")
+    state, _ = t.go()
+    cases.append((state == "ASK" and "Nobody waits" in t.m()["questions"][0]["ask"] and t.m()["reads"] == 1, "round: the one that waited is asked next, with no new reading"))
+    t.answer(default="I do not know yet")
+    before = t.line("1.problem")
+    state, _ = t.go()
+    cases.append((state == "CLOSE" and t.line("1.problem") == before and "| Whether 1.problem and 4.proof agree |" in held(t.path), "round: a pair left open stands in field 11, changes no statement, and is not read again"))
+    t = ready("moved", **base)
+    t.agree([first, other])
+    t.go()
+    (t.run / "merged.json").unlink()  # the question was never answered
+    t.go()
+    t.agree([first, other])
+    cases.append((t.go()[0] == "ASK", "round: a pair that was asked and never answered is not settled"))
+    t.answer(default="Ivo it is")
+    state, _ = t.go()
+    packet = (t.run / "packet-agree.md").read_text(encoding="utf-8")
+    cases.append((state == "AGREE" and "Changed:    1.problem" in packet and t.line("1.problem") == f"Ivo loses hours. {day}", "round: once its statement changed, the waiting finding is left to a new reading"))
+    for value in ("B", "Both hold", "Ivo decides"):
+        two = [first, finding(("3.today", "Typed words"), ("4.proof", "Nobody waits"), ("A", "3.today", "On paper."), ("B", "4.proof", "All wait."))]
+        t = ready("mine" + str(len(value)), **base)
+        t.agree(two)
+        t.go()
+        ids = [q["id"] for q in t.m()["questions"]]
+        old = t.line("4.proof")
+        t.answer({ids[1]: "A"}, only=ids[1:])
+        t.go()
+        took = "On paper." in t.line("3.today")
+        reopen(t, ids[1], value)
+        t.go()
+        ends = {"B": t.line("4.proof") == f"All wait. {day}", "Both hold": t.line("4.proof") == old, "Ivo decides": t.line("4.proof") == f"{old} Ivo decides {day}"}[value]
+        cases.append((took and "On paper." not in t.line("3.today") and ends, f"round: changing the answer to '{value}' takes the first one back"))
+
+    doc = put(TEMPLATE.read_text(encoding="utf-8"), 4, "proof", "Edited by hand since")
+    cases.append((restored(doc, {"4.proof": ["Before", "After"]}) == doc and "Before" in restored(doc, {"4.proof": ["Before", "Edited by hand since"]})
+                  and "**proof:**" not in restored(doc, {"4.proof": ["", "Edited by hand since"]}), "round: an answer is taken back only where nobody edited since"))
+
+    # one topic against itself, and handwriting
+    t = Trial(tmp / "self", "Lena enters every part. Later it says Lena never enters a part.\n")
+    t.read(PO={"facts": [a_fact("2.recording", "Lena enters every part.", "Lena enters every part"), a_fact("2.recording", "Lena never enters a part.", "Lena never enters a part")]})
+    t.answer()
+    t.go()
+    t.agree([finding(("2.recording", "Lena enters every part"), ("2.recording", "Lena never enters a part"), ("She does", "2.recording", "Lena enters all."), ("She does not", "2.recording", "The mechanics do."))])
+    state, out = t.go()
+    t.answer(default="She does")
+    t.go()
+    cases.append((state == "ASK" and "FOUND · 2.recording+2.recording" in out and t.line("2.recording").endswith(f"Lena enters all. {day}"), "round: a topic whose facts contradict each other is asked"))
+    t = Trial(tmp / "prose")
+    text = held(t.path)
+    for title, words_there in (("## 6. Hard constraints", "It never leaves the shop."), ("## 7. Integrations", "It posts to the web each hour.")):
+        text = re.sub(re.escape(title) + r"\n\n.*?\n\n>", lambda _, a=title, b=words_there: f"{a}\n\n{b}", text, flags=re.S)
+    t.path.write_text(text, encoding="utf-8")
+    t.read()
+    t.answer()
+    t.go()
+    pair = finding(("6.prose", "never leaves the shop"), ("7.prose", "posts to the web"))
+    mixed = finding(("4.proof", "Typed words"), ("7.prose", "posts to the web"), ("A", "4.proof", "x."), ("B", "7.prose", "y."))
+    cases.append(("never .prose" in str(agree_problems(as_return({"check": "agreement", "snapshot": "s", "findings": [mixed]}), statements(held(t.path)), "s")), "agree: no option rewrites handwriting"))
+    t.agree([pair])
+    state, _ = t.go()
+    labels = [o["label"] for o in t.m()["questions"][0]["options"]]
+    t.answer(default="Only totals leave.")
+    t.go()
+    packet = (t.run / "packet-agree.md").read_text(encoding="utf-8")
+    cases.append((state == "ASK" and labels == ["Both hold"] and f"6.prose · It never leaves the shop. Only totals leave. {day}" in packet and "It never leaves the shop.\n" in held(t.path),
+                  "round: two handwritten fields are asked, their words stay, and the next reader sees the answer"))
+    return cases
+
+
 def selftest():
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
-        return wire.check([*document_cases(), *plan_cases(tmp), *merge_cases(), *run_cases(tmp), *later_cases(tmp), *agree_cases(tmp)])
+        return wire.check([*document_cases(), *plan_cases(tmp), *merge_cases(), *run_cases(tmp), *later_cases(tmp), *agree_cases(tmp), *edge_cases(tmp), *round_cases(tmp)])
 
 
 if __name__ == "__main__":
