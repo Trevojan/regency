@@ -29,7 +29,8 @@ first: exit 1 offers `/regency:update`, exit 2 stops.
 New material for a briefing that exists: write the new words over `message.md` (`prepare` keeps every earlier version in
 the run folder), then `next`. What the briefing says stands; what is still open, and where the new words differ from an
 answer, is asked; a dispute the Regent settled is not asked again. A line somebody wrote by hand with no source is put
-to the Regent too.
+to the Regent too. An edit made while its question waits stays, in front of the answer, and `next` says so. What was read
+before is remembered in the run folder, sentence by sentence; without that folder a settled dispute may be asked once more.
 
 ## The states
 

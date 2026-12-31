@@ -24,7 +24,8 @@ situation: the same person, action, thing, time and unit. Then:
 Do not judge whether a statement is wise, complete or well worded. Leave out what Settled lists.
 For each finding ask the one question that decides it, as a person outside the project would understand it, in at most
 {ASK_MAX} characters. Offer two answers; each rewrites one of the two statements so that both can hold. "text" is only
-the Regent's new words there: what the sources say in that statement stays in front of them, so do not repeat it. The script adds
+the Regent's new words there. They replace the sentences your quote stands in, when those are the Regent's, and are added
+otherwise; everything else in the statement stays, so do not repeat it, and quote no more than what is contradicted. The script adds
 "both hold", and the Regent can type another answer. A ".prose" statement is somebody's own writing, which no option
 rewrites: when only one side is ".prose", both options rewrite the other; when both are, "options" is [].
 
