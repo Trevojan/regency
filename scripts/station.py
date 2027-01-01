@@ -9,7 +9,9 @@ mise is OPTIONAL (convention F5): without it every mise item reports SKIP, the r
 run, and the pass declares its gate parts `manual`. regency itself never requires mise.
 
 Commands
-  check    [--unit ID] [--json]   the station gate, one slice line per item; exit 1 on a FAIL. Read-only.
+  check    [--unit ID] [--branch NAME] [--json]
+                                  the station gate, one slice line per item; exit 1 on a FAIL. Read-only.
+                                  --branch: the branch the order names; another one checked out is a FAIL
   gate     [--task NAME] [--runner mise|make] [--log FILE] [--timeout S]
                                   the mechanical gate through mise (default when its gate task exists) or a
                                   ratified Makefile: every dependency of the gate task, or prerequisite of the
@@ -73,6 +75,8 @@ CONFIG_NAMES = ("mise.toml", ".mise.toml", "mise/config.toml", ".mise/config.tom
 LOCK_NAMES = ("mise.lock", ".mise.lock", ".config/mise.lock", "mise/mise.lock", ".mise/mise.lock")
 FLOATING = ("latest", "stable", "lts", "nightly", "beta", "system")
 GATE_TASK = "gate"
+FLOOR = (3, 14)  # the oldest Python regency runs on; doctor.py refuses an older one
+BEAT_AGE = 3600  # seconds: a longer silence than any one tool call a pass makes
 WALK_SKIP = wire.SKIP_PARTS | {"bin", "obj", "target", "dist", "build", ".venv", "venv"}
 TAIL = 12        # evidence lines kept per failed check
 LEVELS = ("FAIL", "WARN", "MANUAL", "SKIP", "OK")
@@ -667,8 +671,56 @@ def identity(repo):
                           if names[1:] else "") + ": set user.name and user.email with git config --local, and say so in the packet")
 
 
-def check_station(repo, unit=None):
-    """[(level, item, message)] for every station item, in reading order."""
+def interpreter(version=None, uv=None):
+    """(level, item, message): is the Python running this at regency's floor? Below it doctor stops at its first line."""
+    have = tuple(version or sys.version_info[:2])
+    want, got = ".".join(map(str, FLOOR)), ".".join(map(str, have))
+    if have >= FLOOR:
+        return "OK", "python", f"Python {got}"
+    uv = shutil.which("uv") if uv is None else uv
+    return "WARN", "python", (f"Python {got} is below regency's floor, {want}: "
+                              + (f"uv python install {want}, then run the scripts with what `uv python find {want}` prints"
+                                 if uv else f"ask the Regent for a Python {want} (conventions §5)"))
+
+
+def branch(repo, named=None):
+    """(level, item, message): the branch checked out, against the one the order names and its last fetched state."""
+    item = "branch"
+    if git_out(repo, "rev-parse", "--git-dir") is None:
+        return ("FAIL" if named else "SKIP"), item, "no git work tree here, or no git on PATH"
+    on = (git_out(repo, "symbolic-ref", "--short", "-q", "HEAD") or "").strip()
+    if named and on != named:
+        return "FAIL", item, f"the order names {named}, and {on or 'a detached HEAD'} is checked out: switch before the first edit"
+    if not on:
+        return "WARN", item, "a detached HEAD: a commit made here belongs to no branch"
+    behind = (git_out(repo, "rev-list", "--count", f"HEAD..refs/remotes/origin/{on}", "--") or "0").strip()
+    if behind != "0":
+        return "WARN", item, f"{on} lacks {behind} commit(s) of origin/{on}, as last fetched: bring them in first"
+    return "OK", item, on
+
+
+def guards(env=None, bases=None, copies=None, now=None):
+    """(level, item, message): do regency's hooks run in this agent's session, and from which version? Each hook leaves
+    a heartbeat when called, and one is called at every tool call, so a live session's newest is minutes old."""
+    env, item = os.environ if env is None else env, "guards"
+    import health  # noqa: E402  (where heartbeats and installed copies live: library/health.md)
+    import migrate  # noqa: E402  (this folder's version)
+    if not env.get("CLAUDECODE"):
+        return "SKIP", item, "this terminal is no agent's: no hook runs in it"
+    beats = [f.stat().st_mtime for b in (health.state_bases() if bases is None else bases)
+             if (b / "heartbeats").is_dir() for f in (b / "heartbeats").iterdir()]
+    if not beats or (time.time() if now is None else now) - max(beats) > BEAT_AGE:
+        return "WARN", item, ("no regency hook has run in the last hour: no guard stands over git, files or cloud writes here, "
+                              "so the agent holds conventions §4 to §6 by itself")
+    here = migrate.installed()
+    other = sorted({c["version"] for c in (health.installed_copies() if copies is None else copies)} - {here})
+    if other:
+        return "WARN", item, f"regency's hooks run, and an installed copy is {', '.join(other)} while this folder is {here}"
+    return "OK", item, "regency's hooks run in this session"
+
+
+def check_station(repo, unit=None, named=None):
+    """[(level, item, message)] for every station item, in reading order. named: the branch the order names."""
     out = []
     add = lambda lvl, item, msg: out.append((lvl, item, msg))  # noqa: E731
     mise = mise_cmd()
@@ -736,7 +788,10 @@ def check_station(repo, unit=None):
         for item in ("trust", "tools", "gate-task"):
             add("SKIP", item, "no mise config")
     out.extend(make_items(repo)[0])
+    out.append(interpreter())
+    out.append(guards())
     out.append(push_check(repo))
+    out.append(branch(repo, named))
     out.append(identity(repo))
 
     # the discipline
@@ -796,8 +851,8 @@ def verdict(items):
     return "red" if "FAIL" in levels else "amber" if "WARN" in levels else "green"
 
 
-def cmd_check(repo, unit, as_json):
-    items = check_station(repo, unit)
+def cmd_check(repo, unit, as_json, named=None):
+    items = check_station(repo, unit, named)
     v = verdict(items)
     if as_json:
         print(json.dumps({"repo": str(repo), "unit": unit, "verdict": v,
@@ -1258,6 +1313,7 @@ def captured(fn, *a):
 
 def selftest():
     keep = dict(os.environ)
+    os.environ.pop("CLAUDECODE", None)  # whether this session has guards is not the fixtures' business
     try:
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
@@ -1499,8 +1555,8 @@ def make_cases(tmp):
     (a / "Makefile").rename(a / "Makefile.off")
     without = check_station(a)
 
-    def other(items):  # git left that PATH with make, and these two rows ask git
-        return [row for row in items if row[1] not in ("push-check", "identity")]
+    def other(items):  # git left that PATH with make, and these rows ask git
+        return [row for row in items if row[1] not in ("push-check", "branch", "identity")]
 
     (a / "Makefile.off").rename(a / "Makefile")
     cases.append((all(lv_ == "SKIP" for l_, i_, _ in gone for lv_ in [l_] if i_ in make_items_named)
@@ -1603,7 +1659,7 @@ def make_cases(tmp):
                   "AC8 mise gate task and ratified Makefile: gate runs mise; --runner make runs Make"))
     (g / "mise.toml").unlink()
     cases.append(("GNU make" in captured(cmd_gate, g, GATE_TASK, None, 30)[1], "no mise gate task: gate runs Make"))
-    return cases + push_check_cases(tmp) + identity_cases(tmp) + tree_cases(tmp) + scaffold_cases(tmp)
+    return cases + push_check_cases(tmp) + identity_cases(tmp) + prepared_cases(tmp) + tree_cases(tmp) + scaffold_cases(tmp)
 
 
 def push_check_cases(tmp):
@@ -1673,6 +1729,55 @@ def identity_cases(tmp):
         for k in ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM"):
             os.environ.pop(k, None)
         os.environ.update(kept)
+    return cases
+
+
+def prepared_cases(tmp):
+    """The rows a cloud or scheduled run opens with: the interpreter, the branch and the guards."""
+    doctor = (HERE / "doctor.py").read_text(encoding="utf-8")
+    cases = [(interpreter((3, 15))[0] == "OK" and interpreter(FLOOR)[0] == "OK", "python: at or above the floor, OK"),
+             (interpreter((3, 13), "/uv")[0] == "WARN" and "uv python install 3.14" in interpreter((3, 13), "/uv")[2],
+              "python: below it, WARN with the command"),
+             ("ask the Regent" in interpreter((3, 9), "")[2], "python: below it and no uv, ask"),
+             (f"sys.version_info < ({FLOOR[0]}, {FLOOR[1]})" in doctor, "python: the floor is doctor's")]
+    up, down = tmp / "upstream", tmp / "downstream"
+
+    def run(*args):
+        subprocess.run(["git", *map(str, args)], check=True, capture_output=True)
+
+    def commit(where):
+        run("-C", where, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty",
+            "--no-gpg-sign", "-m", "c")
+
+    kept = {k: os.environ.pop(k) for k in list(os.environ) if k.startswith("GIT_")}
+    try:
+        cases.append((branch(tmp)[0] == "SKIP" and branch(tmp, "cloud")[0] == "FAIL", "branch: no repository, SKIP; FAIL when one is named"))
+        run("init", "-q", "-b", "cloud", up)
+        commit(up)
+        run("clone", "-q", up, down)
+        cases.append((branch(down) == ("OK", "branch", "cloud") and branch(down, "cloud")[0] == "OK", "branch: the named one, OK"))
+        level, _, why = branch(down, "other")
+        cases.append((level == "FAIL" and "names other, and cloud" in why, f"branch: another one, FAIL ({why})"))
+        commit(up)
+        run("-C", down, "fetch", "-q")
+        level, _, why = branch(down, "cloud")
+        cases.append((level == "WARN" and "lacks 1 commit" in why, f"branch: behind what was fetched, WARN ({why})"))
+        run("-C", down, "checkout", "-q", "--detach")
+        cases.append((branch(down)[0] == "WARN" and branch(down, "cloud")[0] == "FAIL", "branch: detached, WARN; FAIL when one is named"))
+    finally:
+        os.environ.update(kept)
+    import migrate  # noqa: E402
+    agent, base, here = {"CLAUDECODE": "1"}, tmp / "beats", migrate.installed()
+    (base / "heartbeats").mkdir(parents=True)
+    cases.append((guards({}, [base], [])[0] == "SKIP", "guards: a terminal that is no agent's, SKIP"))
+    cases.append((guards(agent, [base, tmp / "nowhere"], [])[0] == "WARN", "guards: no heartbeat, WARN"))
+    beat = base / "heartbeats" / "guard-push.py.PreToolUse"
+    beat.write_text("x\n", encoding="utf-8")
+    at = beat.stat().st_mtime
+    cases.append((guards(agent, [base], [{"version": here}], at + 60)[0] == "OK", "guards: a fresh heartbeat, OK"))
+    cases.append((guards(agent, [base], [], at + BEAT_AGE + 1)[0] == "WARN", "guards: an old session's heartbeat, WARN"))
+    level, _, why = guards(agent, [base], [{"version": here}, {"version": "0.1"}], at)
+    cases.append((level == "WARN" and f"copy is 0.1 while this folder is {here}" in why, f"guards: another version installed, WARN ({why})"))
     return cases
 
 
@@ -1759,7 +1864,7 @@ def main(argv):
     opts, flags, i = {}, set(), 0
     while i < len(rest):
         a = rest[i]
-        if a in ("--repo", "--unit", "--task", "--log", "--timeout", "--runner", "--against") and i + 1 < len(rest):
+        if a in ("--repo", "--unit", "--task", "--log", "--timeout", "--runner", "--against", "--branch") and i + 1 < len(rest):
             opts[a[2:]] = rest[i + 1]
             i += 2
         else:
@@ -1767,7 +1872,7 @@ def main(argv):
             i += 1
     repo = Path(opts["repo"]).resolve() if opts.get("repo") else wire.repo_root(Path(os.getcwd()))
     if cmd == "check":
-        return cmd_check(repo, opts.get("unit"), "--json" in flags)
+        return cmd_check(repo, opts.get("unit"), "--json" in flags, opts.get("branch"))
     if cmd == "gate":
         return cmd_gate(repo, opts.get("task", GATE_TASK), opts.get("log"), int(opts.get("timeout", "1800")),
                         opts.get("runner"))

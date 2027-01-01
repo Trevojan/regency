@@ -324,7 +324,7 @@
         {
           "id": "check",
           "summary": "The station gate: one line per item; red stops the pass. Read-only.",
-          "args": "[unit]"
+          "args": "[unit] [--branch <name>]"
         },
         {
           "id": "gate",

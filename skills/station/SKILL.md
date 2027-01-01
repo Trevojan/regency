@@ -17,7 +17,7 @@ Two layers, one script, `scripts/station.py`:
 
 | Layer | Items | Needs |
 |---|---|---|
-| discipline (regency) | `push-check`, `identity`, `ledger`, `lineage`, `stale`, `f0` | nothing beyond regency |
+| discipline (regency) | `python`, `guards`, `push-check`, `branch`, `identity`, `ledger`, `lineage`, `stale`, `f0` | nothing beyond regency |
 | instrument (mise) | `mise`, `config`, `trust`, `tools`, `lock`, `tasks`, `gate-task` | mise on PATH; optional |
 | instrument (Make) | `make`, `makefile`, `ratified`, `make-gate` | GNU make on PATH and a Makefile; optional |
 
@@ -25,6 +25,7 @@ Two layers, one script, `scripts/station.py`:
 
 ```bash
 python <regency-root>/scripts/station.py check --unit M03.S02.T04   # the station gate; read-only
+python <regency-root>/scripts/station.py check --branch cloud         # the order names a branch: another one is a FAIL
 python <regency-root>/scripts/station.py gate [--task gate] [--runner mise|make] [--log FILE]
 python <regency-root>/scripts/station.py tree --log <gate log>   # what changed in the work tree since that gate
 python <regency-root>/scripts/station.py scaffold            # print a proposed mise.toml
@@ -58,6 +59,7 @@ Who owns a FAIL:
 | `tasks` | DV, by a returned task | a config that `mise tasks validate` accepts |
 | `makefile` | DV, by a returned task | every include named literally |
 | `ratified` | Regent | the Regent reviews (`station.py ratify`) and ratifies |
+| `branch` | the agent | the branch the order names checked out, before the first edit |
 | `ledger` | PO | the unit listed in `.shortcuts/.virtual/ongoing.json` |
 | `lineage` | Regent | `vp.py check` clean (never "fix" the manifest unasked) |
 
@@ -66,6 +68,11 @@ not written, written but started without, or kept out by another tool's setting.
 
 `station.identity` says whether a commit made here names the Regent as its author (conventions §4). `WARN` when git
 resolves nobody or only Claude, as a cloud container does: the line names whom the history gives. It sets nothing.
+
+`station.python` is `WARN` below the Python regency needs. `station.guards` says whether regency's hooks run in this agent's
+session: `WARN` when none left a heartbeat in the last hour, or when an installed copy is another version than this folder.
+`station.branch` names the branch checked out: `WARN` on a detached `HEAD` or behind its fetched `origin` branch, `FAIL` only
+against `--branch`. A cloud or scheduled run opens with these (`library/automation.md` §4).
 
 `MANUAL station.f0` is the part no script can see: norm ratified, criteria challenged, oracle supplied.
 Read it from the Pass Declaration (team check 4, stages 2–3); do not restate it.
