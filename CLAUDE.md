@@ -153,7 +153,8 @@ project (`library/packs.md`) → this folder's `library/conventions.md` → a pl
 ## Rules for working on this folder itself
 
 - Edit `library/registry.json`, then `python scripts/build.py`; never edit generated aliases or the
-  tables between the `regency:dispatch` markers by hand.
+  tables between the `regency:dispatch` markers by hand. Make every hand edit of this file first and run `build.py`
+  once, last: each change loads the whole file into the session again.
 - Run `python scripts/doctor.py` before sharing: it fails on a broken path, a bad frontmatter, any
   machine-specific absolute path, a hook wired against `library/hooks.md`, or a hook that fails its
   self-test. Write paths relative to this folder, always.
