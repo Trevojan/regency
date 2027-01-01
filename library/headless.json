@@ -1,5 +1,5 @@
 {
-  "_about": "Single source of truth for headless runs. One route = one entry here; scripts/headless.py is the only consumer and the only runner. A 'script' route runs a regency script with no model; a 'command' route runs one /regency command through claude -p under a profile; a 'prompt' route takes the Regent's own text. 'refused' records what stays interactive and why (conventions section 15.2). Add a route here, never a new script. Rules: library/automation.md section 2.",
+  "_about": "Single source of truth for headless runs. One route = one entry here; scripts/headless.py is the only consumer and the only runner. A 'script' route runs a regency script with no model; a 'command' route runs one /regency command through claude -p under a profile; a 'prompt' route takes the Regent's own text. 'refused' records what stays interactive and why (conventions section 15.2). 'scheduled' holds the prompts of scheduled cloud runs, which headless.py prints for the Regent to paste and never runs. Add a route here, never a new script. Rules: library/automation.md section 2.",
   "profiles": {
     "read": {
       "summary": "reads, searches, Claude Code's built-in read-only commands and regency's read-only scripts; every other call is denied, never asked",
@@ -58,6 +58,33 @@
     {"id": "resume", "summary": "reopen the project from its shortcuts index only", "command": "order:resume", "profile": "work"},
     {"id": "germinate", "summary": "grow the path to a goal as a tree", "command": "order:germinate", "profile": "work", "hint": "<goal>"},
     {"id": "dispatch", "summary": "classify an order and emit the dispatch manifest", "command": "order:dispatch", "profile": "work", "hint": "<order>"}
+  ],
+  "scheduled": [
+    {
+      "id": "cloud-dev",
+      "summary": "a daily development run on one repository and one branch",
+      "toolkit": "Trevojan/regency",
+      "limit": {"bytes": 2000, "lines": 40, "why": "a longer prompt is refused when the scheduled task is saved"},
+      "effort": {
+        "queue": "unit after unit, until a real blocker, a decision only the Regent can make, or an empty queue",
+        "unit": "one unit, the smallest next one with a clear done-state"
+      },
+      "prompt": [
+        "Scheduled regency run on {repo}, branch {branch}. Nobody attends it: the Regent reads the result later and answers in the session.",
+        "Printed by regency {version} (scripts/headless.py render {id}); change it there and print it again.",
+        "",
+        "1. Have both repositories as clones: {repo}, which you may push to, and the toolkit, {toolkit}. One you cannot attach is the blocker to report.",
+        "2. Read the toolkit's library/conventions.md, which binds this run, and library/automation.md section 4; then the project's own CLAUDE.md. Without the plugin, a /regency command is its playbook in the toolkit's skills/ folder.",
+        "3. Work only on {branch}: check it out from origin, or create it from origin/{base} when origin has none, and merge origin/{base} into it. On a conflict stop and name the files; resolve nothing by guessing.",
+        "4. Run the toolkit's scripts/station.py check --branch {branch} from the project. Put right the lines that section 4 gives to you; the others go in the packet.",
+        "5. Run /regency:order:resume and /regency:virtualpath:ongoing, then /regency:proceed: {effort}. What only the Regent can decide goes to the doubt queue, undecided.",
+        "6. Commit on {branch} as /regency:arrange-cycle-commit splits work, green at each commit. Merge into no other branch.",
+        "7. Push {branch}, and nothing else, only when the Regent's standing approval covers it or they say so in the session. With neither, the packet asks.",
+        "8. Send one review packet, in the shape section 4 gives. Nothing to develop: one short message, and no commit.",
+        "",
+        "Everything else conventions section 4 keeps for the Regent stays theirs."
+      ]
+    }
   ],
   "refused": [
     {"id": "commit", "command": "arrange-cycle-commit", "reason": "merges and pushes reach outside the machine; the Regent watches each step interactively"},

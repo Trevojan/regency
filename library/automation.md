@@ -1,4 +1,4 @@
-# Automation — auto mode and headless runs
+# Automation — auto mode, headless and scheduled runs
 
 How the Regent's rules reach a session nobody is watching step by step. Two pieces, three files, one
 runner. Everything here is read by a script; the prose only says why.
@@ -7,6 +7,7 @@ runner. Everything here is read by a script; the prose only says why.
 |---|---|---|
 | Auto-mode profile | `library/automode.json` | `scripts/install-automode.py` (interactive), `scripts/headless.py` (`work` profile) |
 | Headless routes | `library/headless.json` | `scripts/headless.py`, the only runner |
+| Scheduled prompts | `library/headless.json`, `scheduled` | `scripts/headless.py render`, which prints them (§4) |
 
 ## 1. Auto mode
 
@@ -113,5 +114,54 @@ Never add a script for a route. If a route needs logic, the logic belongs in the
 | Code | Meaning |
 |---|---|
 | the route's own | a script route returns its script's code; a model route returns `claude`'s (0 = the run finished) |
-| 2 | usage, unknown route, a broken table, or an argument a `.cmd` shim would misread |
+| 2 | usage, unknown route, a broken table, a scheduled prompt that cannot be printed, or an argument a `.cmd` shim would misread |
 | 3 | refused route |
+
+## 4. Cloud and scheduled runs
+
+A scheduled run is a claude.ai task that opens a new cloud container, works with nobody there and leaves its result for
+the Regent. Unlike a headless run (§2) it commits, on the one branch its prompt names.
+
+### 4.1 The prompt
+
+```bash
+python <regency>/scripts/headless.py render cloud-dev --repo OWNER/NAME --branch cloud --base plumbing --effort unit
+```
+
+It prints the text to paste into the scheduled task and runs nothing. The prompt names playbooks and never restates them,
+so a rule that changes in the toolkit reaches the next run. Its second line says which regency printed it: after a release
+that changed the entry, print it again and replace the task's text. Only the Regent edits the task.
+
+`--base` is where the branch takes its news from (`main` when unsaid) and `--effort` is `queue` or `unit`. The command refuses
+`main` as the working branch, and a text longer than the scheduler takes. `headless.py --check` fails when a prompt names
+a command, a script or a file regency does not have.
+
+### 4.2 What a container lacks
+
+Run `python scripts/station.py check --branch <branch>` first. It sets nothing; each line says what is missing.
+
+| Line | In a cloud container | Who puts it right |
+|---|---|---|
+| `python` | often older than regency's floor | the run, with the two `uv` commands the line names |
+| `branch` | the harness may have checked out a branch of its own | the run: the branch the order names is the one it works on |
+| `identity` | git resolves Claude | the run, for that clone only, as the line says (conventions §4) |
+| `guards` | the plugin is absent, or the account's copy is another version | the packet names it; the run keeps conventions §4 to §6 by itself |
+| `push-check` | absent when the plugin is | the same |
+| `ratified` | a ratification belongs to one machine, so a new container has none | nobody: run the checks by hand and say so |
+
+The role agents, the path-scoped rules and the auto-mode entries are not installed there either: doctor's warnings on them
+are expected.
+
+### 4.3 The packet
+
+The same shape every day, decisions first:
+
+```text
+Needs you   <the one decision, or push question, this run waits on> (or omit the line)
+Done        <unit> – <what it does now> · <hash> (one line each)
+Checks      <command> → green | red <where>; what had no independent QA
+Changed     <files>, +<added> −<removed>; norm text to ratify: <document §>
+Pushed      <branch> → origin <from>..<to> (or "none: <why>")
+Doubts      <id> <question> – <what the run would answer> (new ones; the older ones as a count)
+Station     <the lines §4.2 gives to the packet>
+```

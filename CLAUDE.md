@@ -140,9 +140,9 @@ project (`library/packs.md`) → this folder's `library/conventions.md` → a pl
 | `library/elicitation.md` | the Poka-Yoke elicitation engine: question schemas, parameter states and authority, invalidation of dependents, the pop-up hook's contract and limits, the triage consumer |
 | `library/analytics.md` | the analytics lane beside the branch contract: analysis passes on an orphan branch against two pinned commits, their triage, and the alpha simple release (a tag with its manifest) |
 | `library/shortcuts.md` | the entry index (`.shortcuts/README.md`): its check, its generated state block, drift, and the one store (`index.sqlite`) it shares with `idx.py`, `locate.py` (FTS5 search) and `hook-reads.py` (the reconstruction measure) |
-| `library/automation.md` | auto mode and headless runs: the profile, the routes, the two permission profiles |
+| `library/automation.md` | auto mode, headless and scheduled runs: the profile, the routes, the two permission profiles, what a cloud container lacks, the packet |
 | `library/automode.json` | the Regent's auto-mode profile, a settings fragment (installed by `scripts/install-automode.py`, passed by `scripts/headless.py`) |
-| `library/headless.json` | every headless route: script, command or prompt, and the refused ones with their reason |
+| `library/headless.json` | every headless route: script, command or prompt, the scheduled runs' prompts, and the refused ones with their reason |
 | `library/migrations/` | what regency owns in a project and how `/regency:update` fits it to the installed version: `scaffolds.json` (seeds and refreshed files), `steps.json` (explicit operations per version), `history.json` (every template fingerprint per version) |
 | `library/examples/` | worked examples (not instructions) |
 | `hooks/hooks.json` | triggers only: each hook runs one script in `scripts/` via `${CLAUDE_PLUGIN_ROOT}` |
