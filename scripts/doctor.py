@@ -573,6 +573,11 @@ def main(argv):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     os.environ["PYTHONIOENCODING"] = "utf-8"  # every check decodes its child as UTF-8, whatever the console's code page
     only = {a[len("--only="):] for a in argv if a.startswith("--only=")}
+    unknown = only - {fn.__name__[len("check_"):] for fn in CHECKS}
+    if unknown:  # a name that runs nothing would read HEALTHY
+        print(f"FAIL  no check named {', '.join(sorted(unknown))}; the names: "
+              + ", ".join(fn.__name__[len("check_"):] for fn in CHECKS))
+        return 2
     for fn in CHECKS:
         if not only or fn.__name__[len("check_"):] in only:
             try:
