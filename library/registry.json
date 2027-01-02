@@ -411,8 +411,8 @@
         },
         {
           "id": "context",
-          "summary": "The harness's always-on token cost (skill and command descriptions, the conventions import, the resume line) against a budget.",
-          "args": "[--budget N]"
+          "summary": "The harness's always-on token cost (skill and command descriptions, the conventions import, the resume line) against a budget, and the rules more than one of its files states.",
+          "args": "[--budget N] [--duplicates]"
         },
         {
           "id": "pipeline",

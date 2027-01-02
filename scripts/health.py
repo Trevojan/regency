@@ -25,7 +25,8 @@ Checks (each takes --repo DIR; default: the nearest .git above the current direc
                  [--machine DIR] [--account DIR] [--record FILE]
                  engines ratify --yes KEY [--follow regent|project]  ·  engines restore --yes KEY
   hooks          which wired hooks have fired on this machine (heartbeats) and in this project (journal)
-  context        the harness's always-on token cost against a budget   [--budget N]
+  context        the harness's always-on token cost against a budget   [--budget N]; --duplicates lists every rule
+                 that more than one always-on or playbook file states, with its places
   pipeline       watched runs of declared cases (input -> process -> output) and a silent-error scan
                  [--cases FILE] [--scan PATH ...] [--no-runs | --no-scan]
   underuse       guideline parts that hold nothing but their README, and loose files outside any part
@@ -927,6 +928,77 @@ def context(rep, budget=None, plugin_root=ROOT, user_claude=None, runtime=True):
     return total
 
 
+RULE_WORDS = {"never", "must", "only", "always", "not", "no", "cannot", "may", "refuse", "refuses", "stop", "nothing"}
+RULE_LENGTH = 8    # words: a shorter sentence repeats by chance
+NEAR = 0.7         # of the shorter sentence's three-word runs, shared
+GENERATED = re.compile(r"<!--\s*regency:dispatch:begin.*?regency:dispatch:end\s*-->", re.S)
+NOT_PROSE = (re.compile(r"\A---\n.*?\n---\n", re.S), GENERATED, re.compile(r"(?ms)^[ \t]*```.*?^[ \t]*```"))
+SENTENCE = re.compile(r"(?:[^.;|\n]|[.;](?!\s)|\n(?!\s*(?:\n|[-*>#|]|\d+\.)))+")
+
+
+def rules_in(text):
+    """[(line, sentence, three-word runs)] of the normative sentences of a document's prose: its tables' cells count, a
+    generated table, frontmatter and code do not."""
+    text = text.replace("\r\n", "\n")
+    for p in NOT_PROSE:
+        text = p.sub(lambda m: "\n" * m.group().count("\n"), text)
+    out = []
+    for m in SENTENCE.finditer(text):
+        words = re.findall(r"[^\W_]+", m.group().lower())
+        if len(words) >= RULE_LENGTH and RULE_WORDS.intersection(words):
+            lead = len(m.group()) - len(m.group().lstrip())
+            out.append((text.count("\n", 0, m.start() + lead) + 1, " ".join(m.group().split()),
+                        frozenset(zip(words, words[1:], words[2:]))))
+    return out
+
+
+def rule_files(root):
+    """The files a session always carries or a command opens, the one that should hold a shared rule first."""
+    root = Path(root)
+    return [p for p in (root / "library" / "conventions.md", *sorted((root / "library" / "team").glob("*.md")), root / "CLAUDE.md",
+                        *sorted(root.glob("skills/*/SKILL.md"))) if p.is_file()]
+
+
+def duplicates(root):
+    """[(share, [(file, line, sentence), ...])]: each rule two or more files state, in the same words or nearly. A group is
+    one sentence and what resembles it, never a chain of resemblances."""
+    rules = [(wire.rel_posix(p, root), *r) for p in rule_files(root) for r in rules_in(text_of(p))]
+    index = {}
+    for i, r in enumerate(rules):
+        for run3 in r[3]:
+            index.setdefault(run3, []).append(i)
+    taken, out = set(), []
+    for i, (f, line, sentence, runs) in enumerate(rules):
+        if i in taken:
+            continue
+        shared = {}
+        for run3 in runs:
+            for j in index[run3]:
+                if j > i and j not in taken and rules[j][0] != f:
+                    shared[j] = shared.get(j, 0) + 1
+        like = {j: k / min(len(runs), len(rules[j][3])) for j, k in shared.items()}
+        like = {j: s for j, s in sorted(like.items()) if s >= NEAR}
+        if like:
+            taken.update(like)
+            out.append((min(like.values()), [(f, line, sentence)] + [rules[j][:3] for j in like]))
+    return out
+
+
+def duplicated_rules(rep, listed, plugin_root=ROOT):
+    found = duplicates(plugin_root)
+    method = (f"sentences of {RULE_LENGTH}+ words holding a word such as never or only, {NEAR:.0%} of the shorter one's three-word "
+              "runs shared; a likeness is no proof, and a contradiction is not looked for")
+    if not listed:
+        rep.add("INFO", "context", f"{len(found)} rule(s) stated in more than one always-on or playbook file "
+                                   "(health.py context --duplicates lists them)")
+        return found
+    for share, places in found:
+        rep.add("INFO", "context", f"rule in {len({p[0] for p in places})} files ({'same words' if share == 1 else f'{share:.0%} alike'}): "
+                + " | ".join(f"{f}:{line} '{s}'" for f, line, s in places))
+    rep.add("INFO", "context", f"{len(found)} rule(s) stated in more than one file; which copy becomes a pointer is the Regent's call — {method}")
+    return found
+
+
 # ---------- pipeline: watched runs and the silent-error scan -----------------------------------
 
 def normalise(text, ignore):
@@ -1219,6 +1291,7 @@ def run_topic(rep, repo, t):
     if c == "hooks":
         return hooks(rep, repo)
     if c == "context":
+        duplicated_rules(rep, a.get("duplicates", False))
         return context(rep, a.get("budget"))
     if c == "pipeline":
         return pipeline(rep, repo, a.get("cases"), a.get("scan"), a.get("runs", True), a.get("scan_code", True))
@@ -1458,6 +1531,31 @@ def selftest():
             total = context(rep, 100, plug, uc, runtime=False)
             case(total == round(4001 / 4) + 100 + round(wire.MAX_LINE / 4) and has(rep, "WARN", "of 100 token(s)"),
                  "context: always-on cost counted with its method, over budget is a finding")
+
+            (plug / "library" / "team").mkdir()
+            (plug / "library" / "conventions.md").write_text(
+                "# C\n\nAgents never push `main`;\nthe final push of it is the Regent's own.\n\nAgents commit in small steps, "
+                "each of them green and described.\n", encoding="utf-8")
+            (plug / "library" / "team" / "T.md").write_text(
+                "| a | The final push of it is only the Regent's own |\n\nA return never travels without the artefact it cites.\n", encoding="utf-8")
+            (plug / "skills" / "a" / "SKILL.md").write_text(
+                "---\nname: a\ndescription: a return never travels without the artefact it cites\n---\n\n- A return never travels, in any "
+                "stage, without the artefact it cites.\n- Agents commit in small steps, each of them green and described.\n"
+                "```\nA return never travels without the artefact it cites.\n```\n", encoding="utf-8")
+            (plug / "CLAUDE.md").write_text(
+                "<!-- regency:dispatch:begin -->\nA return never travels without the artefact it cites.\n<!-- regency:dispatch:end -->\n\n"
+                "A return never travels without the artefact it cites. Never stop.\n", encoding="utf-8")
+            found = duplicates(plug)
+            places = [[(f, line) for f, line, _ in p] for _, p in found]
+            case(places == [[("library/team/T.md", 3), ("CLAUDE.md", 5), ("skills/a/SKILL.md", 6)]],
+                 f"context: a rule three files state is one finding, nearly the same words included; code, frontmatter and a generated table do not count ({places})")
+            rep = Report()
+            duplicated_rules(rep, True, plug)
+            case(has(rep, "INFO", "library/team/T.md:3 'A return never travels"), "context --duplicates: each finding quotes the sentence")
+            case(has(rep, "INFO", "a contradiction is not looked for"), "context --duplicates: its method and its limit are said")
+            rep = Report()
+            duplicated_rules(rep, False, plug)
+            case(has(rep, "INFO", "1 rule(s) stated in more than one"), "context: without the flag, the count alone")
 
             # pipeline
             py = sys.executable
@@ -1712,6 +1810,7 @@ def cli(argv):
     sub.add_parser("hooks")
     s = sub.add_parser("context")
     s.add_argument("--budget", type=int)
+    s.add_argument("--duplicates", action="store_true")
     s = sub.add_parser("pipeline")
     s.add_argument("--cases")
     s.add_argument("--scan", nargs="*")
@@ -1771,6 +1870,7 @@ def cli(argv):
         hooks(rep, repo)
     elif a.cmd == "context":
         context(rep, a.budget)
+        duplicated_rules(rep, a.duplicates)
     elif a.cmd == "pipeline":
         pipeline(rep, repo, a.cases, a.scan, not a.no_runs, not a.no_scan)
     elif a.cmd == "underuse":

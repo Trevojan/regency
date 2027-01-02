@@ -29,7 +29,7 @@ checks its parts need — and writes them as a proposal. Nothing runs until the 
 | `distributable` | a generated file edited by hand (F4); dist/ output or an archive in an uploaded set; a machine path in a release (F5) | FAIL, FAIL, WARN |
 | `engines` | every engine copy against regency's base and the Regent's record | AOK, STALE, UNCHECKED |
 | `hooks` | a wired hook with no heartbeat on this machine; torn journal lines | WARN |
-| `context` | the harness's always-on token cost against a budget | WARN over budget |
+| `context` | the harness's always-on token cost against a budget; the rules that more than one always-on or playbook file states, counted, and listed with their places by `--duplicates` (a likeness of words: it proves no copy and looks for no contradiction) | WARN over budget; INFO |
 | `pipeline` | watched runs of declared cases, and a scan for silent errors | FAIL, WARN |
 | `underuse` | a part holding nothing but its README; a loose file at the guidelines root | WARN |
 

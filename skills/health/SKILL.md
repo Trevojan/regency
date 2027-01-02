@@ -79,7 +79,7 @@ health.py answer --yes --alarm "underuse: .history/ holds nothing but its README
 ```bash
 health.py queues --file .guidelines/.plan/BACKLOG.md --section "To apply" --days 7 --wip 3
 health.py distributable --list listing.json --release release/
-health.py context --budget 3000
+health.py context --budget 3000 [--duplicates]
 health.py pipeline [--cases FILE] [--scan src app] [--no-runs | --no-scan]
 ```
 
