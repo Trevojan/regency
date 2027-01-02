@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """hook-resume.py - SessionStart: one resume slice line, so work resumes from traces (conventions §10).
 
-Decision record R4.2. On startup, resume, clear and compact, for a project that has guidelines:
+Decision record R4.2. On startup, resume, clear, compact and fork, for a project that has guidelines:
 
   regency resume · ledger 1 ongoing / 1 review / 1 blocked / 2 backlog · STALE 1 · latest Order ORD-0001
   · last checkpoint 2026-10-09T20:10-03:00 Edit src/Page.razor (M01.S01.T01) · shortcuts check 0 · drift 0 · first peek: shortcuts.py peek, vp.py trace
@@ -98,7 +98,7 @@ def line_for(repo, source=None, sid=""):
         code, version = migrate.gate(repo)
     except (OSError, ValueError, KeyError):
         code, version = 0, None
-    return wire.one_line(f"regency resume{' after ' + source if source in ('compact', 'clear') else ''}",
+    return wire.one_line(f"regency resume{' after ' + source if source in ('compact', 'clear', 'fork') else ''}",
                          f"VERSION: {version}" if code else None, fuel_part(vdir, sid), ledger_part(vdir), f"STALE {stale}" if stale else None, latest_order(g),
                          checkpoint_part(vdir), idx.summary(vdir) if vdir else None,
                          shortcuts.summary_part(shortcuts.locate(repo)), "first peek: shortcuts.py peek, vp.py trace")
@@ -140,6 +140,7 @@ def selftest():
              "compaction is named"),
             ("not adopted" in text(respond({"hook_event_name": "SessionStart", "source": "startup", "cwd": str(bare)})),
              "guidelines without .virtual: says so"),
+            ("after fork" in text(respond({"hook_event_name": "SessionStart", "source": "fork", "cwd": str(root)})), "a fork is named"),
             (respond({"hook_event_name": "SessionStart", "source": "startup", "cwd": str(plain)}) is None,
              "no guidelines: silent"),
             ("index absent (idx.py build)" in out, "no index: the line says how to build one"),

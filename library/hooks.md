@@ -30,8 +30,8 @@ journal, which records and never blocks. Doctor fails if a `Stop` hook appears.
 
 | Event | Matcher | Script | Kind | Answer |
 |---|---|---|---|---|
-| `SessionStart` | `startup\|resume\|clear\|compact` | `hook-resume.py` | recorder | one resume line (R4.2) |
-| `SessionStart` | `startup\|resume\|clear\|compact` | `hook-refs.py` | guard's setup | writes `<git folder>/regency-hooks/` and the `GIT_CONFIG_*` that put it in force in the `env` of `.claude/settings.local.json`, or rewrites them; one context line when it wrote them, or when a tracked or unreadable file, or another tool's hold on both of git's variables, keeps them out |
+| `SessionStart` | `startup\|resume\|clear\|compact\|fork` | `hook-resume.py` | recorder | one resume line (R4.2) |
+| `SessionStart` | `startup\|resume\|clear\|compact\|fork` | `hook-refs.py` | guard's setup | writes `<git folder>/regency-hooks/` and the `GIT_CONFIG_*` that put it in force in the `env` of `.claude/settings.local.json`, or rewrites them; one context line when it wrote them, or when a tracked or unreadable file, or another tool's hold on both of git's variables, keeps them out |
 | git's `pre-push` | an agent's shell | `hook-refs.py --pre-push` | guard | refuses the refs git is sending: `main`/`master` with no `push` grant, any deletion of them, a forced update with no `history` grant of `**` |
 | `UserPromptSubmit` | — | `hook-verbs.py` | recorder | opens a pass: records the cloud writes the Regent quoted and the Regent's `grant:` lines; a ratify verb ratifies changed grant stores; routes a Regent verb |
 | `PreToolUse` | `Bash`, `PowerShell` (`if: git *`) | `guard-push.py` | guard | `deny` a push to main/master, unless a `push` grant names it |

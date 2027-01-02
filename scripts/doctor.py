@@ -84,8 +84,9 @@ REQUIRED_WIRING = (
     ("PreToolUse", "AskUserQuestion", "hook-elicit.py"), ("PostToolUse", "AskUserQuestion", "hook-elicit.py"),
     ("PostToolUse", "Edit", "hook-journal.py"), ("PostToolUse", "Bash", "hook-journal.py"),
     ("SessionStart", "startup", "hook-resume.py"), ("SessionStart", "resume", "hook-resume.py"),
-    ("SessionStart", "compact", "hook-resume.py"),
+    ("SessionStart", "compact", "hook-resume.py"), ("SessionStart", "fork", "hook-resume.py"),
     ("SessionStart", "startup", "hook-refs.py"), ("SessionStart", "resume", "hook-refs.py"),
+    ("SessionStart", "fork", "hook-refs.py"), ("SessionStart", "fork", "hook-packs.py"),
     ("UserPromptSubmit", "", "hook-verbs.py"),
     ("PreCompact", "", "hook-journal.py"), ("SubagentStop", "", "hook-journal.py"),
     ("SubagentStart", "", "hook-gov.py"), ("PostToolUse", "Agent", "hook-gov.py"), ("PostToolUse", "Task", "hook-gov.py"),
@@ -571,7 +572,7 @@ def main(argv):
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     os.environ["PYTHONIOENCODING"] = "utf-8"  # every check decodes its child as UTF-8, whatever the console's code page
-    only ={a[len("--only="):] for a in argv if a.startswith("--only=")}
+    only = {a[len("--only="):] for a in argv if a.startswith("--only=")}
     for fn in CHECKS:
         if not only or fn.__name__[len("check_"):] in only:
             try:
