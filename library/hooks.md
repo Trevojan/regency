@@ -386,7 +386,9 @@ regency resume · ledger 1 ongoing / 1 review / 1 blocked / 2 backlog · STALE 1
 
 `shortcuts check N · drift N` comes from `shortcuts.summary_part()` (R7). After compaction it reads `regency resume after compact`. When the project's stamp disagrees with the
 installed regency, the line opens with `VERSION: …` — the version gate's own words
-(`library/migrations/README.md` §2). `--print` shows the line for the current folder.
+(`library/migrations/README.md` §2). When a speed mode's run left fuel, the line says so with its state,
+`fuel: 2 left, disarmed (kraken-2026-10-28-1, pass 1)`; on `resume` the hook first disarms fuel this session had armed, with one
+mark in the run's folder (`library/team/SPEED_MODES.md` §4). `--print` shows the line for the current folder.
 
 ### Verbs — `hook-verbs.py`
 

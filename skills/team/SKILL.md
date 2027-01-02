@@ -297,7 +297,9 @@ subagent cannot spawn one), with the skeleton of `library/team/references/packet
 ### `extreme-go-horse [range] fuel=<n>|fuel=all` — "Release the Kraken!"
 
 1. **Fuel**: `python scripts/speed.py fuel <arguments>`. Exit 2 → print its one line and stop. Fuel the
-   Regent declared in a message of this conversation counts; name it in the first report line.
+   Regent declared in a message of this conversation counts; name it in the first report line. A run left on disk is no
+   declaration: `python scripts/speed.py left` says whether its fuel is armed here; exit 2 → print its lines and stop.
+   When the Regent declares fuel to go on with that run, `speed.py rearm fuel=<n>` prints the next packet's `fuel`.
 2. **Range**: `python scripts/speed.py range <from> [<to>]` (default: the active tasks of the module in
    flight). Run Step 0–2 above for the range; a failing check decides as usual (check 1 counts only
    packets older than the run).
@@ -308,7 +310,8 @@ subagent cannot spawn one), with the skeleton of `library/team/references/packet
    first afterwards) → shape → build straight through, both DVs at once → commit each DV's change in its
    worktree, merge both worktree branches into `plumbing`, machine gate per task → review, each QA its own span in one batch (`Stage: verify`),
    then both the seam (`Stage: seam`) → write `PASS-<nn>.json`, `python scripts/speed.py packet <it>
-   <previous>` must hold → ledger: reviewed units `review` → report the pass → spend one pass of fuel.
+   <previous>` must hold → ledger: reviewed units `review` → report the pass → spend one pass of fuel →
+   `speed.py left` before the next pass opens. The packet of a range built with no return left says `"stopped": "built"`.
 5. **T4**: a return failing a third time leaves the packet as an escalation to the Regent.
 6. **Stop** when the fuel is spent (finish the review, save the packet), the range is built with no
    return left, a destructive-class action is next, or a span conflict needs the Regent.

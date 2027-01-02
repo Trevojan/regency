@@ -6,6 +6,9 @@ Decision record R4.2. On startup, resume, clear and compact, for a project that 
   regency resume · ledger 1 ongoing / 1 review / 1 blocked / 2 backlog · STALE 1 · latest Order ORD-0001
   · last checkpoint 2026-10-09T20:10-03:00 Edit src/Page.razor (M01.S01.T01) · shortcuts check 0 · drift 0 · first peek: shortcuts.py peek, vp.py trace
 
+Fuel a speed mode left on disk is named with its state, 'fuel: 2 left, disarmed (run, pass)': it arms only the session the
+Regent declared it in, and a resume disarms it there too (speed.py; SPEED_MODES section 4).
+
 A project without guidelines gets nothing (the plugin is silent outside the Regent's projects).
 SessionStart plain output becomes context; this script answers with additionalContext JSON instead,
 so the line is wrapped as a system reminder and stays under the 10 000-character cap.
@@ -31,6 +34,7 @@ import hook_wire as wire  # noqa: E402
 import idx  # noqa: E402  (summary(): the exact index, virtualpath §6)
 import migrate  # noqa: E402  (gate(): the project's stamp against the installed regency, migrations §2)
 import shortcuts  # noqa: E402  (summary_part(): index check and drift counts, R7)
+import speed  # noqa: E402  (standing() and disarm(): the fuel a run left)
 
 _spec = importlib.util.spec_from_file_location("hook_journal", HERE / "hook-journal.py")
 journal = importlib.util.module_from_spec(_spec)
@@ -79,7 +83,12 @@ def checkpoint_part(vdir):
     return f"last checkpoint {c.get('ts', '?')} {what} {c.get('regency.target', '')}{unit}".rstrip()
 
 
-def line_for(repo, source=None):
+def fuel_part(vdir, sid):
+    st = speed.standing(vdir, sid)
+    return speed.standing_line(st) if st else None
+
+
+def line_for(repo, source=None, sid=""):
     g = wire.guidelines_root(repo)
     if not g:
         return None
@@ -90,13 +99,16 @@ def line_for(repo, source=None):
     except (OSError, ValueError, KeyError):
         code, version = 0, None
     return wire.one_line(f"regency resume{' after ' + source if source in ('compact', 'clear') else ''}",
-                         f"VERSION: {version}" if code else None, ledger_part(vdir), f"STALE {stale}" if stale else None, latest_order(g),
+                         f"VERSION: {version}" if code else None, fuel_part(vdir, sid), ledger_part(vdir), f"STALE {stale}" if stale else None, latest_order(g),
                          checkpoint_part(vdir), idx.summary(vdir) if vdir else None,
                          shortcuts.summary_part(shortcuts.locate(repo)), "first peek: shortcuts.py peek, vp.py trace")
 
 
 def respond(event):
-    line = line_for(wire.event_repo(event), event.get("source"))
+    repo, sid = wire.event_repo(event), speed.session(event.get("session_id"))
+    if event.get("source") == "resume":
+        speed.disarm(wire.virtual_dir(repo), sid)
+    line = line_for(repo, event.get("source"), sid)
     return wire.context("SessionStart", line) if line else None
 
 
@@ -151,6 +163,14 @@ def selftest():
         stamp.write_text(json.dumps({"schema": 1, "regency": "999.0"}), encoding="utf-8")
         out = text(respond({"hook_event_name": "SessionStart", "source": "startup", "cwd": str(root)}))
         cases.append(("newer than the installed" in out and "update the plugin" in out, "a newer project is named"))
+        cases.append(("fuel" not in out, "no speed run, no fuel"))
+        run = root / ".guidelines/.shortcuts/.virtual/speed/kraken-2027-01-02-1"
+        run.mkdir(parents=True)
+        (run / "PASS-01.json").write_text(json.dumps({"pass": 1, "fuel": {"declared": "3", "used": 1, "session": "s1"}}), encoding="utf-8")
+        for source, sid, want in (("compact", "s1", "armed"), ("startup", "s2", "disarmed"), ("resume", "s1", "disarmed"),
+                                  ("compact", "s1", "disarmed")):
+            out = text(respond({"hook_event_name": "SessionStart", "source": source, "session_id": sid, "cwd": str(root)}))
+            cases.append((f"fuel: 2 left, {want} (" in out, f"fuel after {source} in {sid}: {want} ({out[:110]})"))
         return wire.check([(ok, label) for ok, label in cases])
 
 
@@ -159,6 +179,6 @@ if __name__ == "__main__":
     if "--selftest" in a:
         sys.exit(selftest())
     if "--print" in a:
-        print(line_for(wire.repo_root(Path(os.getcwd()))) or "no guidelines here")
+        print(line_for(wire.repo_root(Path(os.getcwd())), sid=speed.session()) or "no guidelines here")
         sys.exit(0)
     sys.exit(wire.serve(respond))

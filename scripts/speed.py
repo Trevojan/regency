@@ -5,6 +5,9 @@ A playbook step that this script refuses does not run.
 
   speed.py fuel [ARG ...]          the fuel the Regent declared: prints 'fuel <n>' or 'fuel all';
                                    no or bad fuel prints the one-line refusal and exits 2   (section 4)
+  speed.py left [--session ID]     the fuel the newest run left here, armed or disarmed; exit 2 when disarmed: fuel arms
+                                   the session the Regent declared it in, and a resume disarms it   (section 4)
+  speed.py rearm ARG ...           the next packet's 'fuel' object, once the Regent declared fuel again; same refusals
   speed.py range FROM [TO]         unit ids checked against library/ids.md, in ladder order, with the
                                    modules they cover; exit 2 when an id or the order is wrong
   speed.py waves CARDS.json        the task cards in waves: every dependency in an earlier wave, at most
@@ -14,17 +17,24 @@ A playbook step that this script refuses does not run.
                                    applied fix notes; exit 1 on a miss
   speed.py --selftest              plant a defect per rule; exit 1 if one goes unseen
 
-Pure standard library, Python 3.14+. Reads only.
+Pure standard library, Python 3.14+. Reads only; disarm(), which hook-resume.py calls, writes one mark in the run's folder.
 """
 import json
+import os
 import re
 import sys
+import tempfile
 from pathlib import Path
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import hook_wire as wire  # noqa: E402  (where a project keeps its runs, and the session's key)
 
 ROOT = Path(__file__).resolve().parent.parent
 IDS = ROOT / "library" / "ids.md"
 MODES = {"extreme-go-horse": "kraken", "just-in-time": "jit"}
 RUN = re.compile(r"^(kraken|jit)-\d{4}-\d{2}-\d{2}-\d+$")
+PASS_FILE = re.compile(r"^PASS-(\d+)\.json$")
 VERDICTS = ("pass", "return", "not-reviewed")
 PAIRING = {"dv": "sonnet", "qa": "opus"}  # SPEED_MODES section 9, decision 2: per team, set at spawn
 REFUSAL = ("Refused: extreme-go-horse burns only the fuel the Regent declares - "
@@ -60,6 +70,82 @@ def fuel(args):
     if value == "all" or (value.isdigit() and int(value) >= 1):
         return value, None
     return None, f"Refused: '{found[0]}' is not fuel - use fuel=<n> with n of 1 or more, or fuel=all."
+
+
+def session(given=None):
+    """This session's id as the hooks key it; '' where Claude Code names none, which arms nothing."""
+    sid = given or os.environ.get("CLAUDE_CODE_SESSION_ID")
+    return wire.session_key({"session_id": sid}) if sid else ""
+
+
+def mark(folder, n):
+    """The file that says the fuel left after pass n was disarmed by a resume."""
+    return Path(folder) / f"DISARMED-{n:02d}.json"
+
+
+def newest(vdir):
+    """(folder, n, PASS-<n>.json) of the newest extreme-go-horse run's last packet, or None."""
+    speed = Path(vdir) / "speed" if vdir else None
+    runs = [p for p in speed.iterdir() if p.is_dir() and RUN.match(p.name) and p.name.startswith("kraken-")] \
+        if speed and speed.is_dir() else []
+    if not runs:
+        return None
+    folder = max(runs, key=lambda p: [int(x) for x in p.name.split("-")[1:]])
+    passes = sorted((int(m.group(1)), p) for p in folder.iterdir() if (m := PASS_FILE.match(p.name)))
+    return (folder, *passes[-1]) if passes else None
+
+
+def standing(vdir, sid, spent=False):
+    """The fuel that run left, or None when it left none (no run, its range built, or its fuel spent unless asked for):
+    {run, folder, pass, packet, left, armed, why}. An unreadable packet is never armed."""
+    last = newest(vdir)
+    if not last:
+        return None
+    folder, n, path = last
+    out = {"run": folder.name, "folder": folder, "pass": n, "packet": None, "left": "unknown", "armed": False}
+    try:
+        pk = load(path)
+        fu = pk["fuel"]
+        declared = str(fu["declared"])
+        left = "all" if declared == "all" else int(declared) - int(fu["used"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return out | {"why": f"{path.name} cannot be read"}
+    if pk.get("stopped") == "built" or (left != "all" and left < 1 and not spent):
+        return None
+    out |= {"packet": pk, "left": left}
+    if mark(folder, n).is_file():
+        return out | {"why": "the session was resumed"}
+    if not sid or fu.get("session") != sid:
+        return out | {"why": "declared in another session" if sid else "this session has no id"}
+    return out | {"armed": True, "why": "declared in this session"}
+
+
+def standing_line(st):
+    return f"fuel: {st['left']} left, {'armed' if st['armed'] else 'disarmed'} ({st['run']}, pass {st['pass']})"
+
+
+def disarm(vdir, sid):
+    """A resumed session keeps its id, so the id alone would keep the fuel armed: leave a mark beside the packet, once."""
+    st = standing(vdir, sid)
+    if st and st["armed"]:
+        wire.atomic_write(mark(st["folder"], st["pass"]), json.dumps({"session": sid, "at": wire.now()}) + "\n")
+
+
+def rearm(args, st, sid):
+    """(the next packet's fuel object, None) or (None, refusal line): n more passes on top of those already used."""
+    value, refusal = fuel(args)
+    if refusal:
+        return None, refusal
+    if not sid:
+        return None, "Refused: this session has no id (CLAUDE_CODE_SESSION_ID), so no fuel can be armed in it."
+    if not st or not st["packet"]:
+        return None, "Refused: no run here is left to re-arm - open a new run with the fuel declared."
+    used = st["packet"]["fuel"]["used"]
+    return {"declared": refuelled(value, used), "used": used + 1, "session": sid, "rearmed": f"fuel={value}"}, None
+
+
+def refuelled(value, used):
+    return "all" if value == "all" else str(used + int(value))
 
 
 # ---------- range ----------------------------------------------------------------------------------
@@ -125,8 +211,9 @@ def waves(cards):
 
 # ---------- packets --------------------------------------------------------------------------------
 
-def check_packet(pk, prev=None):
-    """[miss, ...] for one fuel packet or wave against SPEED_MODES section 7 (and the one before it)."""
+def check_packet(pk, prev=None, disarmed=False):
+    """[miss, ...] for one fuel packet or wave against SPEED_MODES section 7 (and the one before it, whose fuel a resume
+    may have disarmed)."""
     m = []
     unit_pat = grammar("unit")
     fx_pat = grammar("fix-note")
@@ -149,9 +236,38 @@ def check_packet(pk, prev=None):
         if n is not None and prev.get(counter) != n - 1:
             m.append(f"{counter}: {n} does not follow the previous {prev.get(counter)}")
     if mode == "extreme-go-horse":
-        m += check_kraken(pk, prev, n, unit_pat)
+        m += check_kraken(pk, prev, n, unit_pat) + check_fuel_session(pk, prev, disarmed)
     else:
         m += check_wave(pk, prev, n, unit_pat, fx_pat)
+    return m
+
+
+def check_fuel_session(pk, prev, disarmed):
+    """Who armed the fuel: the session it was declared in, or the Regent's new word (fuel.rearmed) for this one."""
+    m = []
+    fu = pk.get("fuel") or {}
+    sid, word = fu.get("session"), fu.get("rearmed")
+    if not sid or not isinstance(sid, str):
+        m.append("fuel.session: the id of the session the Regent declared the fuel in")
+    if pk.get("stopped") not in (None, "built"):
+        m.append("stopped: 'built' (the range is built) or absent")
+    if pk.get("stopped") == "built" and pk.get("returns"):
+        m.append("stopped: a range with a return left is not built")
+    value = None
+    if word is not None:
+        value, refusal = fuel([str(word)])
+        if refusal:
+            m.append(f"fuel.rearmed: {word!r} is not the Regent's fuel=<n> or fuel=all")
+    if prev is None:
+        return m
+    before = prev.get("fuel") or {}
+    if word is None:
+        if disarmed or sid != before.get("session"):
+            m.append("fuel: left by another or a resumed session, so disarmed; the Regent re-arms it (speed.py rearm fuel=<n>)")
+        elif str(fu.get("declared")) != str(before.get("declared")):
+            m.append(f"fuel.declared: {before.get('declared')} became {fu.get('declared')} with no fuel.rearmed")
+    elif value and isinstance(before.get("used"), int) and str(fu.get("declared")) != refuelled(value, before["used"]):
+        m.append(f"fuel.declared: {word} after {before['used']} used is {refuelled(value, before['used'])}, not {fu.get('declared')}")
     return m
 
 
@@ -306,7 +422,7 @@ def selftest():
     ok(waves([{"unit": "M01.S01.T01", "file": "a", "depends_on": ["M09.S01.T01"]}])[1], "a dependency with no card")
 
     p1 = {"packet": 1, "mode": "extreme-go-horse", "run": "kraken-2026-10-28-1", "pass": 1,
-          "fuel": {"declared": "3", "used": 1}, "range": {"from": "M01.S01.T01", "to": "M02.S01.T05"},
+          "fuel": {"declared": "3", "used": 1, "session": "s1"}, "range": {"from": "M01.S01.T01", "to": "M02.S01.T05"},
           "teams": {"A": {"span": ["M01"], "models": {"dv": "sonnet", "qa": "opus"}},
                     "B": {"span": ["M02"], "models": {"dv": "sonnet", "qa": "opus"}}},
           "tasks": [{"unit": "M01.S01.T01", "team": "A", "gate": "green", "verdict": "pass", "ledger": "review"},
@@ -317,7 +433,7 @@ def selftest():
           "escalations": [], "seam": {"findings": []}}
     ok(check_packet(p1) == [], f"a sound first packet holds: {check_packet(p1)}")
     p2 = json.loads(json.dumps(p1))
-    p2.update(**{"pass": 2, "fuel": {"declared": "3", "used": 2}})
+    p2.update(**{"pass": 2, "fuel": {"declared": "3", "used": 2, "session": "s1"}})
     p2["tasks"] = [{"unit": "M02.S01.T01", "team": "B", "gate": "green", "verdict": "pass", "ledger": "review"}]
     p2["returns"] = [{"unit": "M02.S01.T02", "team": "B", "from": "gate", "key": "gate-red", "attempts": 2, "artefact": "r/3.log"}]
     ok(check_packet(p2, p1) == [], f"a sound second packet holds: {check_packet(p2, p1)}")
@@ -346,6 +462,19 @@ def selftest():
     miss(lambda k: k.update(returns=[]), "was dropped", base=p2, prev=p1)
     miss(lambda k: k["returns"][0].update(attempts=1), "one more per pass", base=p2, prev=p1)
     miss(lambda k: k.update(**{"pass": 3}), "does not follow", base=p2, prev=p1)
+
+    miss(lambda k: k["fuel"].pop("session"), "fuel.session")
+    miss(lambda k: k["fuel"].update(session="s2"), "so disarmed", base=p2, prev=p1)
+    miss(lambda k: k["fuel"].update(declared="9"), "with no fuel.rearmed", base=p2, prev=p1)
+    miss(lambda k: k["fuel"].update(session="s2", rearmed="fuel=lots"), "is not the Regent's", base=p2, prev=p1)
+    miss(lambda k: k["fuel"].update(session="s2", rearmed="fuel=2", declared="9"), "after 1 used is 3", base=p2, prev=p1)
+    miss(lambda k: k.update(stopped="tired"), "'built' (the range is built) or absent")
+    miss(lambda k: k.update(stopped="built"), "a return left is not built")
+    ok(any("so disarmed" in x for x in check_packet(p2, p1, disarmed=True)), "the same session, resumed: the fuel is disarmed")
+    old = json.loads(json.dumps(p1))
+    old["fuel"].pop("session")
+    ok(any("so disarmed" in x for x in check_packet(p2, old)), "a packet that names no session arms nobody")
+    fuel_cases(ok, p1, p2)
 
     w1 = {"packet": 1, "mode": "just-in-time", "run": "jit-2026-10-28-1", "wave": 1,
           "units": [{"unit": "M01.S01.T01", "file": "a.py", "ledger": "draft"},
@@ -378,6 +507,52 @@ def selftest():
     return 1 if bad else 0
 
 
+def fuel_cases(ok, p1, p2):
+    """Fuel on disk, read back by the session that declared it, by another, and by the same one after a resume."""
+    with tempfile.TemporaryDirectory() as tmp:
+        vdir = Path(tmp)
+        ok(standing(None, "s1") is None and standing(vdir, "s1") is None, "no run: no fuel to speak of")
+        disarm(vdir, "s1")
+        folder = vdir / "speed" / p1["run"]
+        folder.mkdir(parents=True)
+        ok(standing(vdir, "s1") is None, "a run with no packet yet left nothing")
+
+        def put(pk, at=folder):
+            (at / f"PASS-{pk['pass']:02d}.json").write_text(json.dumps(pk), encoding="utf-8")
+
+        put(p1)
+        st = standing(vdir, "s1")
+        ok(st["armed"] and st["left"] == 2, f"the declaring session reads its fuel armed: {standing_line(st)}")
+        ok(not standing(vdir, "s2")["armed"] and not standing(vdir, "")["armed"], "another session, or one with no id, reads it disarmed")
+        disarm(vdir, "s2")
+        ok(not mark(folder, 1).exists(), "another session's resume marks nothing: that fuel is disarmed already")
+        disarm(vdir, "s1")
+        st = standing(vdir, "s1")
+        ok(mark(folder, 1).is_file() and not st["armed"] and "2 left, disarmed" in standing_line(st), "the same session, resumed, reads it disarmed")
+        ok(rearm([], st, "s1")[1] == REFUSAL and rearm(["fuel=1"], st, "")[1] and rearm(["fuel=1"], None, "s1")[1],
+           "no fuel, no session id or no run: nothing is re-armed")
+        obj, _ = rearm(["fuel=4"], st, "s1")
+        ok(obj == {"declared": "5", "used": 2, "session": "s1", "rearmed": "fuel=4"}, f"fuel=4 after one pass is four more: {obj}")
+        ok(rearm(["fuel=all"], st, "s1")[0]["declared"] == "all", "fuel=all re-arms without a count")
+        nxt = json.loads(json.dumps(p2)) | {"fuel": obj}
+        ok(check_packet(nxt, p1, disarmed=True) == [], f"the re-armed packet holds: {check_packet(nxt, p1, disarmed=True)}")
+        put(nxt)
+        st = standing(vdir, "s1")
+        ok(st["armed"] and st["left"] == 3, "the mark belongs to its pass: the re-armed packet is armed")
+        put(nxt | {"stopped": "built", "returns": []})
+        ok(standing(vdir, "s1") is None, "a built range leaves no fuel")
+        put(nxt | {"fuel": {"declared": "2", "used": 2, "session": "s1"}})
+        ok(standing(vdir, "s1") is None, "spent fuel is no fuel")
+        obj, _ = rearm(["fuel=2"], standing(vdir, "s1", spent=True), "s1")
+        ok(obj and obj["declared"] == "4" and obj["used"] == 3, f"but the Regent may add fuel to a run that spent it: {obj}")
+        later = folder.with_name("kraken-2026-10-28-10")
+        later.mkdir()
+        (later / "PASS-01.json").write_text("{", encoding="utf-8")
+        st = standing(vdir, "s1")
+        ok(st["run"].endswith("-10") and not st["armed"], "the newest run counts (10 after 1), and an unreadable packet arms nobody")
+        ok(rearm(["fuel=1"], st, "s1")[1], "nor is it re-armed")
+
+
 # ---------- command line ---------------------------------------------------------------------------
 
 def load(path):
@@ -395,6 +570,23 @@ def main(argv):
         value, refusal = fuel(rest)
         print(f"fuel {value}" if value else refusal)
         return 0 if value else 2
+    if cmd in ("left", "rearm"):
+        given = None
+        if "--session" in rest:
+            at = rest.index("--session")
+            given = (rest[at + 1:at + 2] or [None])[0]
+            del rest[at:at + 2]
+        sid = session(given)
+        st = standing(wire.virtual_dir(wire.repo_root(Path.cwd())), sid, spent=cmd == "rearm")
+        if cmd == "rearm":
+            obj, refusal = rearm(rest, st, sid)
+            print(json.dumps(obj) if obj else refusal)
+            return 0 if obj else 2
+        if not rest:
+            print(f"{standing_line(st)}: {st['why']}" if st else "fuel: none left by a run here")
+            if st and not st["armed"]:
+                print("Refused: only the Regent re-arms it, with fuel=<n> (passes) or fuel=all in this session.")
+            return 2 if st and not st["armed"] else 0
     if cmd == "range" and 1 <= len(rest) <= 2:
         r, problems = unit_range(*rest)
         for p in problems:
@@ -412,7 +604,9 @@ def main(argv):
         return 1 if problems else 0
     if cmd == "packet" and 1 <= len(rest) <= 2:
         pk = load(rest[0])
-        found = check_packet(pk, load(rest[1]) if len(rest) == 2 else None)
+        prev = load(rest[1]) if len(rest) == 2 else None
+        found = check_packet(pk, prev, bool(prev) and (Path(rest[1]).parent / Path(rest[1]).name.replace("PASS-", "DISARMED-")).is_file()
+                             and Path(rest[1]).name.startswith("PASS-"))
         for x in found:
             print("MISS", x)
         print(f"packet {rest[0]}: {'holds' if not found else f'{len(found)} miss(es)'}")

@@ -64,8 +64,8 @@ packets queue up for the Regent's one review at the end. A packet older than the
   `just-in-time` ends a drafted unit at `draft`.
 - **Hooks still bind**: the push guard, the hazard hook and the Regent's grants (`library/judge.md`), the acts guard,
   the governance boundary.
-- **Fuel, waves and packets are computed, not inferred**: `python scripts/speed.py fuel|range|waves|packet`
-  (§7). A playbook step that `speed.py` refuses does not run.
+- **Fuel, waves and packets are computed, not inferred**: `python scripts/speed.py
+  fuel|left|rearm|range|waves|packet` (§4, §7). A playbook step that `speed.py` refuses does not run.
 
 ## 3. `/regency:order:lazy [EMS-id]` — the no-brainer run
 
@@ -109,6 +109,15 @@ Stopped   end of Emission | destructive: <the action> | all remaining blocked
 (until the usage limit stops the session), as an argument or in a message of this conversation. Without
 it, refuse in one line: `python scripts/speed.py fuel <arguments>` prints the refusal.
 
+**Fuel arms one session.** The packet on disk says how much fuel is left, never that it may be burnt. Fuel is armed
+only in the session the Regent declared it in (`fuel.session`); in any other session, and in the same one after a
+resume, it is disarmed. `hook-resume.py` names it in the resume line (`fuel: 2 left, disarmed`) and leaves
+`DISARMED-<nn>.json` beside the packet when a session is resumed. Before a pass opens from a packet,
+`python scripts/speed.py left` must print `armed`; on `disarmed`, print its lines and stop. The Regent re-arms it by
+declaring fuel again: `python scripts/speed.py rearm fuel=<n>` prints the next packet's `fuel` object, `n` more passes
+on top of those used, and the run goes on from its last packet, its returns kept. Compaction keeps the fuel armed: it is
+the same session, still running.
+
 **The range** is two unit ids (`<from> <to>`) or one module or step id; without one, the active tasks of
 the module in flight (team check 2). `python scripts/speed.py range` checks the ids against
 `library/ids.md`.
@@ -140,8 +149,8 @@ A range inside a single module has one span: team B is not spawned, and the repo
    (`Stage: seam`): shared contracts, imports across the boundary, the merged build.
 6. **Packet.** Write `PASS-<nn>.json` (§7), check it with `speed.py packet`, set the reviewed units to
    `review` in the ledger, and report the pass.
-7. **Fuel.** One pass spent. Fuel left and work left → the next pass opens from this packet. Fuel spent →
-   stop and wait for the Regent.
+7. **Fuel.** One pass spent. Fuel left, armed (`speed.py left`), and work left → the next pass opens from this packet.
+   Fuel spent → stop and wait for the Regent.
 
 **T4 inside the chain.** Each return carries its attempt count. A return that fails a third time leaves
 the packet and goes to the Regent as an escalation; the pass goes on with everything else.
@@ -149,7 +158,7 @@ the packet and goes to the Regent as an escalation; the pass goes on with everyt
 **Stops** when the fuel is spent (the pass in flight finishes its review and saves its packet first), the
 range is built with no return left, a destructive-class action is next, or a span conflict needs the
 Regent. Under `fuel=all` the usage limit may stop the session mid-pass: the packet of every finished pass
-is already on disk, so only the pass in flight is lost.
+is already on disk, so only the pass in flight is lost; the session that comes back finds the fuel disarmed.
 
 **Report, per pass:**
 
@@ -240,7 +249,7 @@ the previous one. `python scripts/speed.py packet <file> [previous]` checks it.
   "mode": "extreme-go-horse",
   "run": "kraken-2026-10-28-1",
   "pass": 2,
-  "fuel": {"declared": "3", "used": 2},
+  "fuel": {"declared": "3", "used": 2, "session": "<session id>"},
   "range": {"from": "M01.S01.T01", "to": "M02.S03.T04"},
   "teams": {
     "A": {"span": ["M01"], "stopped_at": "M01.S02.T02", "models": {"dv": "sonnet", "qa": "opus"}},
@@ -263,7 +272,8 @@ the previous one. `python scripts/speed.py packet <file> [previous]` checks it.
 | Field | Rule `speed.py packet` checks |
 |---|---|
 | `mode`, `run`, `pass` / `wave` | known mode; the run id's short name matches the mode; numbered from 1, one more than the previous packet |
-| `fuel` | `extreme-go-horse` only: `declared` is a whole number or `all`; `used` equals `pass` and never exceeds a numbered fuel |
+| `fuel` | `extreme-go-horse` only: `declared` is a whole number or `all`; `used` equals `pass` and never exceeds a numbered fuel; `session` is the id it was declared in (`$CLAUDE_CODE_SESSION_ID`). After a packet of another session, or one a resume disarmed, and whenever `declared` changes, `rearmed` holds the Regent's `fuel=<n>` or `fuel=all`, and `declared` is the passes used before plus `n` (`speed.py rearm` prints the object) |
+| `stopped` | absent, or `built` on the last packet of a range built with no return left: its fuel is over |
 | `teams` | at most two; spans disjoint; DV on `sonnet`, QA on `opus` |
 | `tasks` | unit ids by `library/ids.md`; `verdict` is `pass`, `return` or `not-reviewed`; a red gate is never `pass`; `ledger` is never `done` |
 | `returns` | attempts 1 or 2; a third failure is an escalation, never a carried return; each names its artefact |
@@ -281,6 +291,8 @@ Confirm each row on the first live run, then move it to `library/maintaining.md`
 | Subagents cannot spawn subagents | the main session dispatches every agent; the QA steers through what it writes |
 | Several Agent calls in one message run in parallel | both teams build at once; a wave's DVs draft at once |
 | `SendMessage` continues a spawned agent with its context intact | the QA that seeded a `just-in-time` run gates its waves; without it, a fresh QA gets the run's files |
+| The agent's shell has `CLAUDE_CODE_SESSION_ID`, the `session_id` the hooks receive, renewed on `/clear` (docs and a cloud container's shell, 2027-01-02) | fuel arms one session; without it, or if the two differ, the fuel reads disarmed and the Regent re-arms it |
+| `claude --resume` and `--continue` keep the session id and fire `SessionStart` with `source: resume`; a fork gets an id of its own (docs, 2027-01-02) | the id alone would keep fuel armed, so the resume leaves a mark |
 
 ## 9. Decisions
 
